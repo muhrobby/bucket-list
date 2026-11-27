@@ -1,5 +1,6 @@
 import express from 'express'
 import helmet from 'helmet'
+import { parseArticleQuery } from './articles.js'
 import { fault, isPublicFault } from './errors.js'
 import { createRequireStore, parseBearer } from './guards.js'
 
@@ -29,13 +30,17 @@ function mapPublicError(error) {
   if (error?.type === 'entity.too.large' || error?.status === 413) {
     return fault('PAYLOAD_TOO_LARGE')
   }
-  if (error?.type === 'entity.parse.failed' || (error instanceof SyntaxError && error?.status === 400)) {
+  if (
+    error?.type === 'entity.parse.failed'
+    || (error instanceof SyntaxError && error?.status === 400)
+    || (error instanceof URIError && error?.status === 400)
+  ) {
     return fault('INVALID_REQUEST')
   }
   return fault('INTERNAL_ERROR')
 }
 
-export function createApp({ config, auth, limiter }) {
+export function createApp({ config, auth, limiter, articles }) {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
   const requireStore = createRequireStore({ auth, limiter, config })
@@ -164,6 +169,27 @@ export function createApp({ config, auth, limiter }) {
       const token = parseBearer(req)
       await auth.logout(token)
       res.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // 7b. Protected read-only store articles (list & detail)
+  app.get('/api/v1/articles', requireStore, async (req, res, next) => {
+    try {
+      const query = parseArticleQuery(req.query)
+      if (!articles) throw fault('SERVICE_UNAVAILABLE')
+      res.status(200).json(await articles.list(res.locals.principal, query))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/v1/articles/:id', requireStore, async (req, res, next) => {
+    try {
+      if (Object.keys(req.query).length !== 0) throw fault('INVALID_REQUEST')
+      if (!articles) throw fault('SERVICE_UNAVAILABLE')
+      res.status(200).json(await articles.detail(res.locals.principal, req.params.id))
     } catch (error) {
       next(error)
     }

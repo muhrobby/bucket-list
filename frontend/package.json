@@ -10,6 +10,7 @@
     "format": "prettier --write \"**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit",
     "test:auth": "node --test test/session.test.ts",
+    "test:articles": "node --test test/articles.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

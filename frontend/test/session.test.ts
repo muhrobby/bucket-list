@@ -245,3 +245,283 @@ test("restore lama yang selesai setelah login baru tidak menimpa sesi baru", asy
   await rejectedRestore
   assert.equal(storage.getItem("bucket-list:v1:token"), tokenB)
 })
+
+test("get memakai Bearer token dari closure, credentials omit, cache no-store dan fallback memory", async () => {
+  const blockedStorage = {
+    getItem() {
+      throw new Error("blocked")
+    },
+    setItem() {
+      throw new Error("blocked")
+    },
+    removeItem() {
+      throw new Error("blocked")
+    },
+  }
+
+  for (const storage of [makeMemoryStorage(), blockedStorage]) {
+    let calls = 0
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async (input, init) => {
+        calls += 1
+        assert.equal(String(input).includes(token), false)
+        assert.equal(init?.credentials, "omit")
+        assert.equal(init?.cache, "no-store")
+        if (calls === 1) {
+          return json({ token, user, expiresAt })
+        }
+        assert.equal(String(input), `${baseUrl}/articles?page=1`)
+        assert.equal(init?.method, "GET")
+        assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`)
+        return json({ items: [{ id: "g-1" }], total: 1 })
+      },
+      now,
+    })
+
+    await client.login("00123", " pass ")
+    assert.equal("readToken" in client, false)
+    assert.equal("token" in client, false)
+
+    const payload = await client.get("/articles?page=1")
+    assert.deepEqual(payload, { items: [{ id: "g-1" }], total: 1 })
+    assert.equal(JSON.stringify(payload).includes(token), false)
+  }
+})
+
+test("get menolak URL arbitrary, protocol-relative, auth path, dan hash sebelum fetch", async () => {
+  let calls = 0
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      calls += 1
+      return json({})
+    },
+    now,
+  })
+
+  for (const badPath of [
+    "https://evil.invalid",
+    "//evil.invalid",
+    "/auth/login",
+    "/articles-evil",
+    "/articles#frag",
+    "/articles?page=1#frag",
+  ]) {
+    await assert.rejects(client.get(badPath), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.code, "INVALID_REQUEST")
+      assert.equal(err.status, 400)
+      return true
+    })
+  }
+  assert.equal(calls, 0)
+})
+
+test("get tanpa token menolak 401 tanpa HTTP", async () => {
+  let calls = 0
+  const client = createSessionClient({
+    baseUrl,
+    storage: makeMemoryStorage(),
+    fetchImpl: async () => {
+      calls += 1
+      return json({})
+    },
+    now,
+  })
+  await assert.rejects(client.get("/articles"), (err: unknown) => {
+    assert.ok(err instanceof SessionError)
+    assert.equal(err.code, "SESSION_INVALID")
+    assert.equal(err.status, 401)
+    return true
+  })
+  assert.equal(calls, 0)
+})
+
+test("logout saat get pending membuat respons 200 lama ditolak sebagai AbortError", async () => {
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  let releaseGet!: (response: Response) => void
+  const pendingGet = new Promise<Response>((resolve) => {
+    releaseGet = resolve
+  })
+
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input) => {
+      if (String(input).endsWith("/auth/logout")) return new Response(null, { status: 204 })
+      return pendingGet
+    },
+    now,
+  })
+
+  const getPromise = client.get("/articles?page=1")
+  const rejected = assert.rejects(getPromise, { name: "AbortError" })
+  await client.logout()
+  releaseGet(json({ items: [{ id: "stale" }], total: 1 }))
+  await rejected
+  assert.equal(storage.getItem("bucket-list:v1:token"), null)
+})
+
+test("respons 401 terlambat dari generation lama tidak menghapus sesi login baru", async () => {
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  let releaseGet!: (response: Response) => void
+  const pendingGet = new Promise<Response>((resolve) => {
+    releaseGet = resolve
+  })
+  const userB = { ...user, id: "u-b", name: "PIC B", storeCode: "B001", storeName: "Toko B" }
+
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input) => {
+      if (String(input).endsWith("/auth/login")) {
+        return json({ token: tokenB, user: userB, expiresAt })
+      }
+      return pendingGet
+    },
+    now,
+  })
+
+  const staleGet = client.get("/articles")
+  const rejected = assert.rejects(staleGet, { name: "AbortError" })
+  const loginB = await client.login("00123", "other")
+  assert.equal(loginB.user.id, "u-b")
+
+  releaseGet(json({ error: { code: "SESSION_INVALID", message: "Sesi habis" } }, 401))
+  await rejected
+  assert.equal(storage.getItem("bucket-list:v1:token"), tokenB)
+})
+
+test("get 401 dan 403 pada generation aktif membersihkan sesi dan melempar SessionError", async () => {
+  for (const status of [401, 403]) {
+    const storage = makeMemoryStorage()
+    storage.setItem("bucket-list:v1:token", token)
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async () =>
+        json({ error: { code: "SESSION_INVALID", message: "Sesi habis" } }, status),
+      now,
+    })
+
+    await assert.rejects(client.get("/articles"), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.status, status)
+      return true
+    })
+    assert.equal(storage.getItem("bucket-list:v1:token"), null)
+  }
+})
+
+test("get 404, 429 (dengan Retry-After), dan 503 tidak menghapus sesi", async () => {
+  const cases = [
+    { status: 404, code: "NOT_FOUND", headers: {}, retryAfter: null },
+    { status: 429, code: "RATE_LIMITED", headers: { "Retry-After": "30" }, retryAfter: 30 },
+    { status: 503, code: "SERVICE_UNAVAILABLE", headers: {}, retryAfter: null },
+  ] as const
+
+  for (const item of cases) {
+    const storage = makeMemoryStorage()
+    storage.setItem("bucket-list:v1:token", token)
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async () =>
+        json({ error: { code: item.code, message: "Gagal" } }, item.status, item.headers),
+      now,
+    })
+
+    await assert.rejects(client.get("/articles/A492%3A001"), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.status, item.status)
+      assert.equal(err.code, item.code)
+      assert.equal(err.retryAfterSeconds, item.retryAfter)
+      return true
+    })
+    assert.equal(storage.getItem("bucket-list:v1:token"), token)
+  }
+})
+
+test("get membedakan external abort, timeout lokal, dan JSON invalid serta mendukung paralel", async () => {
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+
+  // External abort -> AbortError
+  const abortClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          const err = new Error("aborted")
+          err.name = "AbortError"
+          reject(err)
+        })
+      }),
+    now,
+  })
+  const external = new AbortController()
+  const abortedReq = abortClient.get("/articles", external.signal)
+  external.abort()
+  await assert.rejects(abortedReq, { name: "AbortError" })
+
+  // Timeout lokal -> SessionError TIMEOUT
+  const timeoutClient = createSessionClient({
+    baseUrl,
+    storage,
+    timeoutMs: 15,
+    fetchImpl: async (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          const err = new Error("aborted")
+          err.name = "AbortError"
+          reject(err)
+        })
+      }),
+    now,
+  })
+  await assert.rejects(timeoutClient.get("/articles"), (err: unknown) => {
+    assert.ok(err instanceof SessionError)
+    assert.equal(err.code, "TIMEOUT")
+    assert.equal(err.status, 0)
+    return true
+  })
+
+  // JSON invalid -> SessionError INVALID_RESPONSE 502
+  const invalidJsonClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => new Response("not-json", { status: 200 }),
+    now,
+  })
+  await assert.rejects(invalidJsonClient.get("/articles"), (err: unknown) => {
+    assert.ok(err instanceof SessionError)
+    assert.equal(err.code, "INVALID_RESPONSE")
+    assert.equal(err.status, 502)
+    return true
+  })
+
+  // Paralel GET tidak saling membatalkan
+  const parallelClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input) => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return json({ path: String(input) })
+    },
+    now,
+  })
+  const [listRes, detailRes] = await Promise.all([
+    parallelClient.get("/articles?page=1"),
+    parallelClient.get("/articles/A492%3A001"),
+  ])
+  assert.deepEqual(listRes, { path: `${baseUrl}/articles?page=1` })
+  assert.deepEqual(detailRes, { path: `${baseUrl}/articles/A492%3A001` })
+})

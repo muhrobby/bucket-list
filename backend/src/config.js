@@ -121,6 +121,22 @@ export function readConfig(env) {
     throw invalid('GOOGLE_USER_SHEET_NAME,GOOGLE_ROLE_SHEET_NAME,GOOGLE_STORE_SHEET_NAME')
   }
 
+  const bucketSpreadsheetId = readText(env, 'GOOGLE_BUCKETLIST_SPREADSHEET_ID')
+  const bucketSheetNames = {
+    data: readText(env, 'GOOGLE_BUCKET_DATA_SHEET_NAME'),
+    input: readText(env, 'GOOGLE_BUCKET_INPUT_SHEET_NAME'),
+  }
+  if (bucketSheetNames.data === bucketSheetNames.input) {
+    throw invalid('GOOGLE_BUCKET_DATA_SHEET_NAME,GOOGLE_BUCKET_INPUT_SHEET_NAME')
+  }
+
+  const businessTimezone = readTrimmedText(env, 'BUSINESS_TIMEZONE')
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: businessTimezone }).format(0)
+  } catch {
+    throw invalid('BUSINESS_TIMEZONE')
+  }
+
   const sessionTtlSeconds = readInteger(env, 'SESSION_TTL_SECONDS')
   const nikMaxLength = readInteger(env, 'LOGIN_NIK_MAX_LENGTH')
   const passwordMaxLength = readInteger(env, 'LOGIN_PASSWORD_MAX_LENGTH')
@@ -138,7 +154,10 @@ export function readConfig(env) {
     googleEmail,
     googlePrivateKey,
     authSpreadsheetId,
+    bucketSpreadsheetId,
     sheetNames,
+    bucketSheetNames,
+    businessTimezone,
     sessionTtlSeconds,
     nikMaxLength,
     passwordMaxLength,

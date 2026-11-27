@@ -1,7 +1,9 @@
 import { once } from 'node:events'
 import { google } from 'googleapis'
 import { createApp } from './app.js'
+import { createArticleService } from './articles.js'
 import { createAuth } from './auth.js'
+import { createBucketLoader } from './bucket-source.js'
 import { readConfig } from './config.js'
 import { createMasterLoader } from './master.js'
 import { createRedisClient, createRedisServices } from './redis.js'
@@ -41,6 +43,8 @@ async function start() {
   })
   const sheets = google.sheets({ version: 'v4', auth: googleAuth })
   const loadMaster = createMasterLoader({ sheets, config })
+  const loadBucketSource = createBucketLoader({ sheets, config })
+  const articles = createArticleService({ loadBucketSource })
   const { sessions, limiter } = createRedisServices({
     client: redisClient,
     namespace: config.namespace,
@@ -52,7 +56,7 @@ async function start() {
     nikMaxLength: config.nikMaxLength,
     passwordMaxLength: config.passwordMaxLength,
   })
-  const app = createApp({ config, auth, limiter })
+  const app = createApp({ config, auth, limiter, articles })
 
   const server = app.listen(config.port, config.host)
   try {

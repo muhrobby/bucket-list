@@ -31,6 +31,7 @@ export type AuthContextValue = {
   login: (nik: string, password: string) => Promise<void>
   logout: () => Promise<void>
   retryRestore: () => Promise<void>
+  get: (path: string, signal?: AbortSignal) => Promise<unknown>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -227,6 +228,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [client])
 
+  const get = useCallback(
+    async (path: string, signal?: AbortSignal): Promise<unknown> => {
+      if (!client) {
+        throw new SessionError(
+          "INVALID_CONFIG",
+          0,
+          configError ?? "Layanan sementara tidak tersedia."
+        )
+      }
+
+      const opId = opRef.current
+      try {
+        return await client.get(path, signal)
+      } catch (err) {
+        if (
+          err instanceof SessionError &&
+          (err.status === 401 || err.status === 403) &&
+          opId === opRef.current
+        ) {
+          opRef.current += 1
+          client.clear()
+          setIdentity(null)
+          setStatus("anonymous")
+          setError("Sesi Anda telah berakhir. Silakan login kembali.")
+          setRetryAfterSeconds(null)
+        }
+        throw err
+      }
+    },
+    [client, configError]
+  )
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -236,8 +269,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       logout,
       retryRestore: runRestore,
+      get,
     }),
-    [status, identity, error, retryAfterSeconds, login, logout, runRestore]
+    [status, identity, error, retryAfterSeconds, login, logout, runRestore, get]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

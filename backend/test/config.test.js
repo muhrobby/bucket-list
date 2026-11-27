@@ -71,3 +71,26 @@ test('error tidak membocorkan secret', () => {
     error => !error.message.includes('secret-marker'),
   )
 })
+
+test('konfigurasi bucket eksplisit tanpa fallback auth', () => {
+  const config = readConfig(makeEnv())
+  assert.equal(config.bucketSpreadsheetId, 'dummy-bucket')
+  assert.deepEqual(config.bucketSheetNames, {
+    data: 'Bucket List Data',
+    input: 'Bucket List Input',
+  })
+  assert.equal(config.businessTimezone, 'Asia/Jakarta')
+  for (const field of [
+    'GOOGLE_BUCKETLIST_SPREADSHEET_ID',
+    'GOOGLE_BUCKET_DATA_SHEET_NAME',
+    'GOOGLE_BUCKET_INPUT_SHEET_NAME',
+    'BUSINESS_TIMEZONE',
+  ]) {
+    assert.throws(() => readConfig({ ...makeEnv(), [field]: '' }))
+  }
+  assert.throws(() => readConfig({ ...makeEnv(), BUSINESS_TIMEZONE: 'invalid/zone' }))
+  assert.throws(() => readConfig({
+    ...makeEnv(),
+    GOOGLE_BUCKET_INPUT_SHEET_NAME: 'Bucket List Data',
+  }))
+})

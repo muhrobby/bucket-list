@@ -19,6 +19,7 @@ export type SessionClient = {
   restore(): Promise<Identity | null>
   logout(): Promise<void>
   clear(): void
+  get(path: string, signal?: AbortSignal): Promise<unknown>
 }
 
 export class SessionError extends Error {
@@ -394,5 +395,73 @@ export function createSessionClient(options: {
     throw await toSessionError(response)
   }
 
-  return { login, restore, logout, clear }
+  async function get(path: string, signal?: AbortSignal): Promise<unknown> {
+    if (!/^\/articles(?:\?|\/|$)/.test(path) || path.includes("#")) {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    const token = readToken()
+    if (!token) {
+      throw new SessionError("SESSION_INVALID", 401, "Sesi tidak valid.")
+    }
+    if (signal?.aborted) {
+      throw createAbortError()
+    }
+
+    const myGeneration = generation
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    signal?.addEventListener("abort", abort, { once: true })
+
+    try {
+      let response: Response
+      try {
+        response = await runRequest(
+          path,
+          {
+            method: "GET",
+            headers: { Authorization: `Bearer ${token}` },
+          },
+          controller
+        )
+      } catch (error) {
+        if (signal?.aborted || myGeneration !== generation) {
+          throw createAbortError()
+        }
+        if (controller.signal.aborted) {
+          throw new SessionError("TIMEOUT", 0, "Permintaan artikel melewati batas waktu.")
+        }
+        throw error
+      }
+
+      if (signal?.aborted || myGeneration !== generation) {
+        throw createAbortError()
+      }
+      if (response.status === 401 || response.status === 403) {
+        clear()
+        throw await toSessionError(response)
+      }
+      if (!response.ok) {
+        throw await toSessionError(response)
+      }
+
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch {
+        if (signal?.aborted || myGeneration !== generation) {
+          throw createAbortError()
+        }
+        throw new SessionError("INVALID_RESPONSE", 502, "Respons artikel tidak valid.")
+      }
+
+      if (signal?.aborted || myGeneration !== generation) {
+        throw createAbortError()
+      }
+      return payload
+    } finally {
+      signal?.removeEventListener("abort", abort)
+    }
+  }
+
+  return { login, restore, logout, clear, get }
 }
