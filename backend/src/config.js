@@ -2,7 +2,6 @@ import { isIP } from 'node:net'
 
 const INTEGER_PATTERN = /^[0-9]+$/
 const NODE_ENVS = new Set(['development', 'test', 'production'])
-const STORE_REFERENCE_KINDS = new Set(['id', 'code'])
 const NAMESPACE_PREFIX = 'bucket-list:'
 
 function invalid(field) {
@@ -107,30 +106,6 @@ function readAllowedRoleIds(env) {
   return roleIds
 }
 
-function readMasterHeaders(env) {
-  const masterHeaders = {
-    userPassword: readText(env, 'GOOGLE_USER_PASSWORD_HEADER'),
-    roleId: readText(env, 'GOOGLE_ROLE_ID_HEADER'),
-    storeId: readText(env, 'GOOGLE_STORE_ID_HEADER'),
-    storeCode: readText(env, 'GOOGLE_STORE_CODE_HEADER'),
-    storeName: readText(env, 'GOOGLE_STORE_NAME_HEADER'),
-  }
-
-  // Satu kolom master (mis. `site`) boleh menjadi ID sekaligus kode toko,
-  // tetapi nama toko tidak boleh menunjuk kolom yang sama.
-  if (masterHeaders.storeName === masterHeaders.storeId || masterHeaders.storeName === masterHeaders.storeCode) {
-    throw invalid('GOOGLE_STORE_NAME_HEADER')
-  }
-
-  return masterHeaders
-}
-
-function readStoreReferenceKind(env) {
-  const kind = readTrimmedText(env, 'GOOGLE_STORE_REFERENCE_KIND')
-  if (!STORE_REFERENCE_KINDS.has(kind)) throw invalid('GOOGLE_STORE_REFERENCE_KIND')
-  return kind
-}
-
 export function readConfig(env) {
   const nodeEnv = readNodeEnv(env)
   const host = readTrimmedText(env, 'HOST')
@@ -153,8 +128,6 @@ export function readConfig(env) {
     throw invalid('GOOGLE_USER_SHEET_NAME,GOOGLE_ROLE_SHEET_NAME,GOOGLE_STORE_SHEET_NAME')
   }
 
-  const masterHeaders = readMasterHeaders(env)
-  const storeReferenceKind = readStoreReferenceKind(env)
   const allowedRoleIds = readAllowedRoleIds(env)
 
   const sessionTtlSeconds = readInteger(env, 'SESSION_TTL_SECONDS')
@@ -175,8 +148,6 @@ export function readConfig(env) {
     googlePrivateKey,
     authSpreadsheetId,
     sheetNames,
-    masterHeaders,
-    storeReferenceKind,
     allowedRoleIds,
     sessionTtlSeconds,
     nikMaxLength,
