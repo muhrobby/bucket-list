@@ -1,0 +1,252 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
+import {
+  createSessionClient,
+  SessionError,
+  type Identity,
+  type SessionClient,
+  type StoragePort,
+  type User,
+} from "./session"
+
+export type AuthStatus =
+  | "restoring"
+  | "anonymous"
+  | "authenticated"
+  | "unavailable"
+
+export type AuthContextValue = {
+  status: AuthStatus
+  user: User | null
+  error: string | null
+  retryAfterSeconds: number | null
+  login: (nik: string, password: string) => Promise<void>
+  logout: () => Promise<void>
+  retryRestore: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null)
+
+function getBrowserSessionStorage(): StoragePort | null {
+  try {
+    return window.sessionStorage
+  } catch {
+    return null
+  }
+}
+
+function initClient(): { client: SessionClient | null; configError: string | null } {
+  const baseUrl = import.meta.env.VITE_API_BASE_URL
+  if (typeof baseUrl !== "string" || baseUrl.trim() === "") {
+    return {
+      client: null,
+      configError: "Konfigurasi alamat API belum tersedia.",
+    }
+  }
+  try {
+    return {
+      client: createSessionClient({
+        baseUrl: baseUrl.trim(),
+        storage: getBrowserSessionStorage(),
+      }),
+      configError: null,
+    }
+  } catch (error) {
+    return {
+      client: null,
+      configError:
+        error instanceof SessionError
+          ? error.message
+          : "Konfigurasi alamat API tidak valid.",
+    }
+  }
+}
+
+function describeError(error: unknown, fallback: string): {
+  message: string
+  retryAfterSeconds: number | null
+} {
+  if (error instanceof SessionError) {
+    return {
+      message: error.message,
+      retryAfterSeconds: error.retryAfterSeconds,
+    }
+  }
+  return { message: fallback, retryAfterSeconds: null }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [{ client, configError }] = useState(initClient)
+  const [status, setStatus] = useState<AuthStatus>(() =>
+    client ? "restoring" : "unavailable"
+  )
+  const [identity, setIdentity] = useState<Identity | null>(null)
+  const [error, setError] = useState<string | null>(configError)
+  const [retryAfterSeconds, setRetryAfterSeconds] = useState<number | null>(null)
+
+  const opRef = useRef(0)
+
+  const runRestore = useCallback(async () => {
+    if (!client) {
+      setStatus("unavailable")
+      setIdentity(null)
+      setError(configError ?? "Layanan sementara tidak tersedia.")
+      setRetryAfterSeconds(null)
+      return
+    }
+
+    const opId = ++opRef.current
+    setStatus("restoring")
+    setError(null)
+    setRetryAfterSeconds(null)
+
+    try {
+      const restored = await client.restore()
+      if (opId !== opRef.current) return
+      if (restored) {
+        setIdentity(restored)
+        setStatus("authenticated")
+      } else {
+        setIdentity(null)
+        setStatus("anonymous")
+      }
+    } catch (err) {
+      if (opId !== opRef.current) return
+      if (err instanceof Error && err.name === "AbortError") return
+      const parsed = describeError(err, "Layanan sementara tidak tersedia.")
+      setIdentity(null)
+      setStatus("unavailable")
+      setError(parsed.message)
+      setRetryAfterSeconds(parsed.retryAfterSeconds)
+    }
+  }, [client, configError])
+
+  useEffect(() => {
+    if (!client) return
+    const opId = ++opRef.current
+
+    void (async () => {
+      try {
+        const restored = await client.restore()
+        if (opId !== opRef.current) return
+        if (restored) {
+          setIdentity(restored)
+          setStatus("authenticated")
+        } else {
+          setIdentity(null)
+          setStatus("anonymous")
+        }
+      } catch (err) {
+        if (opId !== opRef.current) return
+        if (err instanceof Error && err.name === "AbortError") return
+        const parsed = describeError(err, "Layanan sementara tidak tersedia.")
+        setIdentity(null)
+        setStatus("unavailable")
+        setError(parsed.message)
+        setRetryAfterSeconds(parsed.retryAfterSeconds)
+      }
+    })()
+
+    return () => {
+      opRef.current += 1
+    }
+  }, [client])
+
+  useEffect(() => {
+    if (status !== "authenticated" || !identity || !client) return
+    const delayMs = Math.max(0, identity.expiresAt - Date.now())
+    const timer = window.setTimeout(() => {
+      opRef.current += 1
+      client.clear()
+      setIdentity(null)
+      setStatus("anonymous")
+      setError("Sesi Anda telah berakhir. Silakan login kembali.")
+      setRetryAfterSeconds(null)
+    }, delayMs)
+
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [status, identity, client])
+
+  const login = useCallback(
+    async (nik: string, password: string) => {
+      if (!client) {
+        setStatus("unavailable")
+        setError(configError ?? "Layanan sementara tidak tersedia.")
+        throw new SessionError("INVALID_CONFIG", 0, configError ?? "Layanan sementara tidak tersedia.")
+      }
+
+      const opId = ++opRef.current
+      setError(null)
+      setRetryAfterSeconds(null)
+
+      try {
+        const nextIdentity = await client.login(nik, password)
+        if (opId !== opRef.current) return
+        setIdentity(nextIdentity)
+        setStatus("authenticated")
+      } catch (err) {
+        if (opId !== opRef.current) return
+        if (err instanceof Error && err.name === "AbortError") return
+        const parsed = describeError(err, "Login gagal. Silakan coba lagi.")
+        setIdentity(null)
+        setStatus("anonymous")
+        setError(parsed.message)
+        setRetryAfterSeconds(parsed.retryAfterSeconds)
+        throw err
+      }
+    },
+    [client, configError]
+  )
+
+  const logout = useCallback(async () => {
+    opRef.current += 1
+    setIdentity(null)
+    setStatus("anonymous")
+    setError(null)
+    setRetryAfterSeconds(null)
+
+    if (!client) return
+
+    try {
+      await client.logout()
+    } catch {
+      setError(
+        "Sesi lokal telah dihapus, tetapi server belum mengonfirmasi pencabutan sesi. Sesi di server mungkin bertahan sampai masa berlaku habis."
+      )
+      setRetryAfterSeconds(null)
+    }
+  }, [client])
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      status,
+      user: status === "authenticated" ? (identity?.user ?? null) : null,
+      error,
+      retryAfterSeconds,
+      login,
+      logout,
+      retryRestore: runRestore,
+    }),
+    [status, identity, error, retryAfterSeconds, login, logout, runRestore]
+  )
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) {
+    throw new Error("useAuth harus digunakan di dalam AuthProvider.")
+  }
+  return ctx
+}
