@@ -50,7 +50,6 @@ export function createRedisClient({ url, timeoutMs = 5000 }) {
     disableOfflineQueue: true,
     socket: {
       connectTimeout: timeoutMs,
-      socketTimeout: timeoutMs,
     },
     commandOptions: {
       timeout: timeoutMs,

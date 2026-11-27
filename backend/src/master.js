@@ -6,32 +6,42 @@ const MASTER_HEADERS = {
   store: ['site', 'site_name'],
 }
 
-function unavailable() {
+function unavailable(reason) {
+  if (reason && process.env.NODE_ENV !== 'test') {
+    console.error(`[master] ${reason}`)
+  }
   return fault('SERVICE_UNAVAILABLE')
 }
 
-function indexHeaders(rows, required) {
+function indexHeaders(rows, required, sheetLabel) {
   if (!Array.isArray(rows) || rows.length === 0 || !Array.isArray(rows[0])) {
-    throw unavailable()
+    throw unavailable(`missing header row on ${sheetLabel}`)
   }
 
   const indexes = new Map()
   for (let index = 0; index < rows[0].length; index += 1) {
     const name = rows[0][index]
     if (typeof name !== 'string' || !required.includes(name)) continue
-    if (indexes.has(name)) throw unavailable()
+    if (indexes.has(name)) throw unavailable(`duplicate header "${name}" on ${sheetLabel}`)
     indexes.set(name, index)
   }
-  if (indexes.size !== required.length) throw unavailable()
+  if (indexes.size !== required.length) {
+    const missing = required.filter(name => !indexes.has(name))
+    throw unavailable(`missing required header(s) [${missing.join(', ')}] on ${sheetLabel}`)
+  }
   return indexes
 }
 
-function dataRows(rows) {
-  if (!Array.isArray(rows)) throw unavailable()
-  return rows.slice(1).filter(row => {
-    if (!Array.isArray(row)) throw unavailable()
-    return !row.every(cell => cell === undefined || cell === null || cell === '')
-  })
+function dataRows(rows, sheetLabel) {
+  if (!Array.isArray(rows)) throw unavailable(`invalid rows on ${sheetLabel}`)
+  const result = []
+  for (let i = 1; i < rows.length; i += 1) {
+    const row = rows[i]
+    if (!Array.isArray(row)) throw unavailable(`invalid row structure on ${sheetLabel} row ${i + 1}`)
+    if (row.every(cell => cell === undefined || cell === null || cell === '')) continue
+    result.push({ row, rowNumber: i + 1 })
+  }
+  return result
 }
 
 function cellAt(row, index) {
@@ -39,54 +49,62 @@ function cellAt(row, index) {
   return value === undefined || value === null ? '' : value
 }
 
-function requiredText(row, index) {
+function requiredText(row, index, sheetLabel, field, rowNumber) {
   const value = cellAt(row, index)
-  if (typeof value !== 'string' || value.trim() === '') throw unavailable()
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw unavailable(`invalid/empty field "${field}" on ${sheetLabel} row ${rowNumber}`)
+  }
+  return value
+}
+
+function optionalText(row, index, sheetLabel, field, rowNumber) {
+  const value = cellAt(row, index)
+  if (typeof value !== 'string') {
+    throw unavailable(`non-string field "${field}" on ${sheetLabel} row ${rowNumber}`)
+  }
   return value
 }
 
 export function parseMaster(raw, _config) {
-  if (raw === null || typeof raw !== 'object') throw unavailable()
+  if (raw === null || typeof raw !== 'object') throw unavailable('invalid raw master payload')
 
   const userRows = raw.userRows
   const roleRows = raw.roleRows
   const storeRows = raw.storeRows
 
-  const userHeaders = indexHeaders(userRows, MASTER_HEADERS.user)
-  const roleHeaders = indexHeaders(roleRows, MASTER_HEADERS.role)
-  const storeHeaders = indexHeaders(storeRows, MASTER_HEADERS.store)
+  const userHeaders = indexHeaders(userRows, MASTER_HEADERS.user, 'user')
+  const roleHeaders = indexHeaders(roleRows, MASTER_HEADERS.role, 'role')
+  const storeHeaders = indexHeaders(storeRows, MASTER_HEADERS.store, 'store')
 
   const stores = new Map()
-  for (const row of dataRows(storeRows)) {
-    const site = requiredText(row, storeHeaders.get('site'))
-    const name = requiredText(row, storeHeaders.get('site_name'))
-    if (stores.has(site)) throw unavailable()
+  for (const { row, rowNumber } of dataRows(storeRows, 'store')) {
+    const site = requiredText(row, storeHeaders.get('site'), 'store', 'site', rowNumber)
+    const name = requiredText(row, storeHeaders.get('site_name'), 'store', 'site_name', rowNumber)
+    if (stores.has(site)) throw unavailable(`duplicate store site at row ${rowNumber}`)
     stores.set(site, { code: site, name })
   }
 
   const roleIds = new Set()
-  for (const row of dataRows(roleRows)) {
-    const id = requiredText(row, roleHeaders.get('id'))
-    requiredText(row, roleHeaders.get('roles'))
-    if (roleIds.has(id)) throw unavailable()
+  for (const { row, rowNumber } of dataRows(roleRows, 'role')) {
+    const id = requiredText(row, roleHeaders.get('id'), 'role', 'id', rowNumber)
+    requiredText(row, roleHeaders.get('roles'), 'role', 'roles', rowNumber)
+    if (roleIds.has(id)) throw unavailable(`duplicate role id at row ${rowNumber}`)
     roleIds.add(id)
   }
 
   const accounts = []
   const accountIds = new Set()
-  for (const row of dataRows(userRows)) {
+  for (const { row, rowNumber } of dataRows(userRows, 'user')) {
     const account = {
-      id: requiredText(row, userHeaders.get('id')),
-      nik: requiredText(row, userHeaders.get('user')),
-      name: requiredText(row, userHeaders.get('Nama')),
-      password: requiredText(row, userHeaders.get('password')),
-      roleId: requiredText(row, userHeaders.get('role_id')),
-      storeId: requiredText(row, userHeaders.get('store')),
+      id: requiredText(row, userHeaders.get('id'), 'user', 'id', rowNumber),
+      nik: requiredText(row, userHeaders.get('user'), 'user', 'user', rowNumber),
+      name: requiredText(row, userHeaders.get('Nama'), 'user', 'Nama', rowNumber),
+      password: requiredText(row, userHeaders.get('password'), 'user', 'password', rowNumber),
+      roleId: requiredText(row, userHeaders.get('role_id'), 'user', 'role_id', rowNumber),
+      storeId: optionalText(row, userHeaders.get('store'), 'user', 'store', rowNumber),
     }
-    if (accountIds.has(account.id)) throw unavailable()
+    if (accountIds.has(account.id)) throw unavailable(`duplicate user id at row ${rowNumber}`)
     accountIds.add(account.id)
-    if (!roleIds.has(account.roleId)) throw unavailable()
-    if (!stores.has(account.storeId)) throw unavailable()
     accounts.push(account)
   }
 
@@ -123,8 +141,9 @@ export function createMasterLoader({ sheets, config }) {
         ranges,
         valueRenderOption: 'FORMATTED_VALUE',
       }, { timeout: config.upstreamTimeoutMs })
-    } catch {
-      throw unavailable()
+    } catch (error) {
+      const status = error?.status ?? error?.response?.status ?? error?.code ?? 'UNKNOWN'
+      throw unavailable(`sheets batchGet failed (status=${status})`)
     }
 
     const valueRanges = response?.data?.valueRanges

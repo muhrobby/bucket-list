@@ -17,7 +17,9 @@ async function start() {
   })
 
   redisClient.on('error', error => {
-    const code = typeof error?.code === 'string' ? error.code : 'REDIS_ERROR'
+    const code = typeof error?.code === 'string'
+      ? error.code
+      : (typeof error?.name === 'string' ? error.name : 'REDIS_ERROR')
     console.error(`[redis] connection error: ${code}`)
   })
 
@@ -32,11 +34,9 @@ async function start() {
     process.exit(1)
   }
 
-  const googleAuth = new google.auth.GoogleAuth({
-    credentials: {
-      client_email: config.googleEmail,
-      private_key: config.googlePrivateKey.replace(/\\n/g, '\n'),
-    },
+  const googleAuth = new google.auth.JWT({
+    email: config.googleEmail,
+    key: config.googlePrivateKey.replace(/\\n/g, '\n'),
     scopes: [SHEETS_READONLY_SCOPE],
   })
   const sheets = google.sheets({ version: 'v4', auth: googleAuth })

@@ -88,6 +88,10 @@ test('siklus login, /me, logout dengan header keamanan dan no-store', async t =>
   const app = createApp({ config, auth, limiter: makeAllowLimiter(calls) })
   const { base } = await startServer(t, app)
 
+  const rootRes = await fetch(`${base}/`)
+  assert.equal(rootRes.status, 200)
+  assert.deepEqual(await rootRes.json(), { status: 'ok' })
+
   const loginRes = await fetch(`${base}/api/v1/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

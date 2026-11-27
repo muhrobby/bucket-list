@@ -6,6 +6,7 @@
 - Scope MVP disetujui: login, daftar artikel toko per store–SKU–batch, detail sumber, submit feedback bersyarat, selesai. Upload/download tetap melalui AppSheet; dashboard/report/Admin dan edit feedback ditunda dari MVP.
 - Konfirmasi pemilik: setelah feedback tersimpan, seluruh baris `Bucket List Data` dengan `Key Unique = Bucket List Input.id` diubah menjadi `Status = Done` dan `Status Download = NO`.
 - Pemilik memutuskan tidak memakai allowlist role `STORE_ROLE_IDS`; variabel dihapus. Auth MVP hanya memvalidasi `user.role_id` merujuk ke `role.id`, tanpa membedakan Store/Admin. Semua role yang referensinya valid boleh login; pembedaan akses dilakukan RBAC pada endpoint bisnis berikutnya, bukan saat login. Guard "Admin tidak lolos Store" dari plan tidak diterapkan.
+- Pemilik memutuskan validasi referensi `user.store` (`store.site`) dan `user.role_id` (`role.id`) dilakukan **per-user saat login/autentikasi**, bukan menggagalkan seluruh `parseMaster` dengan `503` ketika ada baris user lain (mis. baris non-store/HO) yang `store`-nya kosong atau tidak ada di tab `store`. Akun tanpa `site`/`role` valid tetap ditolak saat login (`401 INVALID_CREDENTIALS`) dan autentikasi (`403 ACCESS_DENIED`). Validasi struktural master (header, ID/site duplikat, tipe string) tetap fail-closed `503`.
 - Koreksi terakhir pemilik: `Bucket List Input.Status Pengerjaan` tetap `Not Done`, mengikuti status awal sumber sebelum submit; tidak ikut berubah menjadi `Done` saat status Data diperbarui. Mekanisme existing (formula/AppSheet/penulisan literal) belum diperiksa.
 
 ## Status

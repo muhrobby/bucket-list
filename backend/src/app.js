@@ -94,6 +94,11 @@ export function createApp({ config, auth, limiter }) {
     }
   })
 
+  // Health / liveness check sederhana pada root
+  app.get('/', (_req, res) => {
+    res.status(200).json({ status: 'ok' })
+  })
+
   // 4-5. Login route: login IP limiter -> JSON Content-Type & strict parser -> field validation -> identity+IP limiter -> auth.login
   app.post(
     '/api/v1/auth/login',

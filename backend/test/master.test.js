@@ -115,7 +115,7 @@ test('ID akun, role, dan site duplikat ditolak', () => {
 
 test('field wajib kosong atau whitespace-only ditolak', () => {
   const row = ['u-a', '00123', 'PIC A', ' pass ', 'r-store', 'A492']
-  for (const index of [0, 1, 2, 3, 4, 5]) {
+  for (const index of [0, 1, 2, 3, 4]) {
     for (const value of ['', '   ']) {
       const userRows = [
         ['id', 'user', 'Nama', 'password', 'role_id', 'store'],
@@ -157,19 +157,20 @@ test('nilai sel non-string ditolak tanpa konversi angka', () => {
   }))
 })
 
-test('referensi role dan store yang hilang ditolak', () => {
-  assertInvalid(rawMaster({
+test('referensi role atau store yang tidak cocok pada baris user lain tidak memblokir parseMaster (divalidasi per-user saat login)', () => {
+  const parsed = parseMaster(rawMaster({
     userRows: [
       ['id', 'user', 'Nama', 'password', 'role_id', 'store'],
-      ['u-a', '00123', 'PIC A', ' pass ', 'r-missing', 'A492'],
+      ['u-a', '00123', 'PIC A', ' pass ', 'r-store', 'A492'],
+      ['u-missing-role', '00991', 'No Role', 'x', 'r-missing', 'A492'],
+      ['u-missing-store', '00992', 'No Store', 'y', 'r-store', 'Z999'],
+      ['u-empty-store', '00993', 'Empty Store', 'z', 'r-store', ''],
     ],
-  }))
-  assertInvalid(rawMaster({
-    userRows: [
-      ['id', 'user', 'Nama', 'password', 'role_id', 'store'],
-      ['u-a', '00123', 'PIC A', ' pass ', 'r-store', 'Z999'],
-    ],
-  }))
+  }), config)
+  assert.equal(parsed.accounts.length, 4)
+  assert.equal(parsed.stores.has('A492'), true)
+  assert.equal(parsed.stores.has('Z999'), false)
+  assert.equal(parsed.stores.has(''), false)
 })
 
 test('struktur mentah tidak valid ditolak', () => {
