@@ -1,0 +1,184 @@
+import express from 'express'
+import helmet from 'helmet'
+import { fault, isPublicFault } from './errors.js'
+import { createRequireStore, parseBearer } from './guards.js'
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function validateLoginBody(body, config) {
+  if (!isPlainObject(body)) throw fault('INVALID_REQUEST')
+  const keys = Object.keys(body)
+  if (keys.length !== 2 || !Object.hasOwn(body, 'nik') || !Object.hasOwn(body, 'password')) {
+    throw fault('INVALID_REQUEST')
+  }
+
+  const { nik, password } = body
+  if (typeof nik !== 'string' || typeof password !== 'string') throw fault('INVALID_REQUEST')
+  if (nik.trim() === '' || password.trim() === '') throw fault('INVALID_REQUEST')
+  if (nik.length > config.nikMaxLength || password.length > config.passwordMaxLength) {
+    throw fault('INVALID_REQUEST')
+  }
+
+  return { nik, password }
+}
+
+function mapPublicError(error) {
+  if (isPublicFault(error)) return error
+  if (error?.type === 'entity.too.large' || error?.status === 413) {
+    return fault('PAYLOAD_TOO_LARGE')
+  }
+  if (error?.type === 'entity.parse.failed' || (error instanceof SyntaxError && error?.status === 400)) {
+    return fault('INVALID_REQUEST')
+  }
+  return fault('INTERNAL_ERROR')
+}
+
+export function createApp({ config, auth, limiter }) {
+  const app = express()
+  const allowedOrigins = new Set(config.corsOrigins)
+  const requireStore = createRequireStore({ auth, limiter, config })
+  const parseJson = express.json({ limit: config.jsonBodyLimitBytes, strict: true })
+
+  app.set('trust proxy', config.trustProxy)
+  app.disable('x-powered-by')
+
+  // 1. Security headers + no-store for all API responses (including errors/404)
+  app.use(helmet({
+    frameguard: { action: 'deny' },
+  }))
+  app.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    next()
+  })
+
+  // 2. Exact CORS allowlist; preflight returns 204 without touching limiter/auth/master
+  app.use((req, res, next) => {
+    res.vary('Origin')
+    const origin = req.get('Origin')
+    if (origin === undefined) {
+      return next()
+    }
+    if (!allowedOrigins.has(origin)) {
+      return next(fault('ACCESS_DENIED'))
+    }
+
+    res.set('Access-Control-Allow-Origin', origin)
+    res.set('Access-Control-Expose-Headers', 'Retry-After')
+
+    if (req.method === 'OPTIONS') {
+      res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      return res.status(204).end()
+    }
+    return next()
+  })
+
+  // 3. API IP limiter before JSON parsing
+  app.use(async (req, res, next) => {
+    try {
+      const rate = await limiter.consume({
+        bucket: 'api-ip',
+        key: req.ip ?? 'unknown',
+        limit: config.limits.apiIp.limit,
+        windowSeconds: config.limits.apiIp.windowSeconds,
+      })
+      if (!rate.allowed) {
+        res.set('Retry-After', String(rate.retryAfter))
+        throw fault('RATE_LIMITED')
+      }
+      next()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // 4-5. Login route: login IP limiter -> JSON Content-Type & strict parser -> field validation -> identity+IP limiter -> auth.login
+  app.post(
+    '/api/v1/auth/login',
+    async (req, res, next) => {
+      try {
+        const rate = await limiter.consume({
+          bucket: 'login-ip',
+          key: req.ip ?? 'unknown',
+          limit: config.limits.loginIp.limit,
+          windowSeconds: config.limits.loginIp.windowSeconds,
+        })
+        if (!rate.allowed) {
+          res.set('Retry-After', String(rate.retryAfter))
+          throw fault('RATE_LIMITED')
+        }
+        next()
+      } catch (error) {
+        next(error)
+      }
+    },
+    (req, _res, next) => {
+      if (!req.is('application/json')) return next(fault('INVALID_REQUEST'))
+      return next()
+    },
+    parseJson,
+    async (req, res, next) => {
+      try {
+        const { nik, password } = validateLoginBody(req.body, config)
+        const rate = await limiter.consume({
+          bucket: 'login-identity-ip',
+          key: JSON.stringify([nik, req.ip ?? 'unknown']),
+          limit: config.limits.loginIdentityIp.limit,
+          windowSeconds: config.limits.loginIdentityIp.windowSeconds,
+        })
+        if (!rate.allowed) {
+          res.set('Retry-After', String(rate.retryAfter))
+          throw fault('RATE_LIMITED')
+        }
+
+        const result = await auth.login(nik, password)
+        res.status(200).json({
+          token: result.token,
+          user: result.user,
+          expiresAt: result.expiresAt,
+        })
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
+
+  // 6. /me: parseBearer -> auth.authenticate -> readAccount limiter -> public identity
+  app.get('/api/v1/auth/me', requireStore, (_req, res) => {
+    res.status(200).json({
+      user: res.locals.principal,
+      expiresAt: res.locals.session.expiresAt,
+    })
+  })
+
+  // 7. /logout: parseBearer -> auth.logout (without loadMaster or readAccount)
+  app.post('/api/v1/auth/logout', async (req, res, next) => {
+    try {
+      const token = parseBearer(req)
+      await auth.logout(token)
+      res.status(204).end()
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // 8. Unknown route 404 + centralized error middleware
+  app.use((_req, _res, next) => {
+    next(fault('NOT_FOUND'))
+  })
+
+  app.use((error, _req, res, _next) => {
+    res.set('Cache-Control', 'no-store')
+    const publicError = mapPublicError(error)
+    res.status(publicError.status).json({
+      error: {
+        code: publicError.code,
+        message: publicError.message,
+      },
+    })
+  })
+
+  return app
+}

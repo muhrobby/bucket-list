@@ -10,10 +10,17 @@ const definitions = {
   INTERNAL_ERROR: [500, 'Terjadi kesalahan.'],
 }
 
+const PUBLIC_FAULT = Symbol('publicFault')
+
 export function fault(code) {
   const [status, message] = definitions[code] ?? definitions.INTERNAL_ERROR
   return Object.assign(new Error(message), {
     code: definitions[code] ? code : 'INTERNAL_ERROR',
     status,
+    [PUBLIC_FAULT]: true,
   })
+}
+
+export function isPublicFault(error) {
+  return error !== null && typeof error === 'object' && error[PUBLIC_FAULT] === true
 }
