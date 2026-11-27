@@ -47,7 +47,6 @@ export function makeEnv() {
     GOOGLE_USER_SHEET_NAME: 'user',
     GOOGLE_ROLE_SHEET_NAME: 'role',
     GOOGLE_STORE_SHEET_NAME: 'store',
-    STORE_ROLE_IDS: 'r-store',
     SESSION_TTL_SECONDS: '28800',
     LOGIN_NIK_MAX_LENGTH: '100',
     LOGIN_PASSWORD_MAX_LENGTH: '1024',

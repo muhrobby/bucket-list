@@ -8,7 +8,6 @@ test('config valid dan field kanonik', () => {
   assert.equal(c.port, 3304)
   assert.equal(c.trustProxy, false)
   assert.equal(c.sessionTtlSeconds, 28800)
-  assert.deepEqual(c.allowedRoleIds, ['r-store'])
   assert.deepEqual(c.sheetNames, { user: 'user', role: 'role', store: 'store' })
   assert.deepEqual(c.limits, {
     loginIp: { limit: 100, windowSeconds: 900 },
@@ -24,8 +23,6 @@ test('config mempertahankan nilai credential tanpa trim', () => {
 })
 
 for (const patch of [
-  { STORE_ROLE_IDS: '' },
-  { STORE_ROLE_IDS: 'r-store, r-store' },
   { SESSION_TTL_SECONDS: '0' },
   { PORT: '3304oops' },
   { PORT: '65536' },

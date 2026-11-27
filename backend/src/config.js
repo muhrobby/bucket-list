@@ -99,13 +99,6 @@ function readNamespace(env) {
   return namespace
 }
 
-function readAllowedRoleIds(env) {
-  const roleIds = readText(env, 'STORE_ROLE_IDS').split(',').map(value => value.trim())
-  if (roleIds.some(value => value === '')) throw invalid('STORE_ROLE_IDS')
-  if (new Set(roleIds).size !== roleIds.length) throw invalid('STORE_ROLE_IDS')
-  return roleIds
-}
-
 export function readConfig(env) {
   const nodeEnv = readNodeEnv(env)
   const host = readTrimmedText(env, 'HOST')
@@ -128,8 +121,6 @@ export function readConfig(env) {
     throw invalid('GOOGLE_USER_SHEET_NAME,GOOGLE_ROLE_SHEET_NAME,GOOGLE_STORE_SHEET_NAME')
   }
 
-  const allowedRoleIds = readAllowedRoleIds(env)
-
   const sessionTtlSeconds = readInteger(env, 'SESSION_TTL_SECONDS')
   const nikMaxLength = readInteger(env, 'LOGIN_NIK_MAX_LENGTH')
   const passwordMaxLength = readInteger(env, 'LOGIN_PASSWORD_MAX_LENGTH')
@@ -148,7 +139,6 @@ export function readConfig(env) {
     googlePrivateKey,
     authSpreadsheetId,
     sheetNames,
-    allowedRoleIds,
     sessionTtlSeconds,
     nikMaxLength,
     passwordMaxLength,
