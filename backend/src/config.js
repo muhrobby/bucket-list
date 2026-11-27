@@ -116,9 +116,10 @@ function readMasterHeaders(env) {
     storeName: readText(env, 'GOOGLE_STORE_NAME_HEADER'),
   }
 
-  const storeHeaders = [masterHeaders.storeId, masterHeaders.storeCode, masterHeaders.storeName]
-  if (new Set(storeHeaders).size !== storeHeaders.length) {
-    throw invalid('GOOGLE_STORE_ID_HEADER,GOOGLE_STORE_CODE_HEADER,GOOGLE_STORE_NAME_HEADER')
+  // Satu kolom master (mis. `site`) boleh menjadi ID sekaligus kode toko,
+  // tetapi nama toko tidak boleh menunjuk kolom yang sama.
+  if (masterHeaders.storeName === masterHeaders.storeId || masterHeaders.storeName === masterHeaders.storeCode) {
+    throw invalid('GOOGLE_STORE_NAME_HEADER')
   }
 
   return masterHeaders

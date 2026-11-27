@@ -19,6 +19,26 @@ test('config valid dan field kanonik', () => {
   })
 })
 
+test('kontrak master disahkan memakai kolom site untuk ID dan kode toko', () => {
+  const c = readConfig({
+    ...makeEnv(),
+    GOOGLE_USER_PASSWORD_HEADER: 'password',
+    GOOGLE_ROLE_ID_HEADER: 'id',
+    GOOGLE_STORE_ID_HEADER: 'site',
+    GOOGLE_STORE_CODE_HEADER: 'site',
+    GOOGLE_STORE_NAME_HEADER: 'site_name',
+    GOOGLE_STORE_REFERENCE_KIND: 'id',
+  })
+  assert.deepEqual(c.masterHeaders, {
+    userPassword: 'password',
+    roleId: 'id',
+    storeId: 'site',
+    storeCode: 'site',
+    storeName: 'site_name',
+  })
+  assert.equal(c.storeReferenceKind, 'id')
+})
+
 test('config mempertahankan nilai credential tanpa trim', () => {
   const env = { ...makeEnv(), GOOGLE_PRIVATE_KEY: '  key-with-spaces  ' }
   assert.equal(readConfig(env).googlePrivateKey, '  key-with-spaces  ')
@@ -44,8 +64,8 @@ for (const patch of [
   { GOOGLE_PRIVATE_KEY: '' },
   { GOOGLE_AUTH_SPREADSHEET_ID: '' },
   { GOOGLE_STORE_REFERENCE_KIND: 'name' },
-  { GOOGLE_STORE_ID_HEADER: 'Code' },
-  { GOOGLE_STORE_CODE_HEADER: 'StoreID' },
+  { GOOGLE_STORE_NAME_HEADER: 'StoreID' },
+  { GOOGLE_STORE_NAME_HEADER: 'Code' },
   { JSON_BODY_LIMIT_BYTES: '-1' },
   { UPSTREAM_TIMEOUT_MS: '1.5' },
   { NODE_ENV: 'staging' },
