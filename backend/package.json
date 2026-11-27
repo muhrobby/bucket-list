@@ -9,8 +9,8 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "dev": "node --env-file=.env --watch src/server.js",
-    "test": "node --test test/",
-    "test:redis": "node --env-file=.env.test --test test/redis.test.js"
+    "test": "node --test test/config.test.js test/master.test.js test/auth.test.js test/redis-unit.test.js",
+    "test:redis": "node --env-file-if-exists=.env --env-file-if-exists=.env.test --test test/redis.test.js"
   },
   "dependencies": {
     "express": "^5.3.0",

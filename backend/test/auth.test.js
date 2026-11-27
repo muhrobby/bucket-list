@@ -272,3 +272,22 @@ test('token hilang atau bukan string ditolak SESSION_INVALID', async () => {
   await assert.rejects(h.auth.authenticate(''), { code: 'SESSION_INVALID' })
   await assert.rejects(h.auth.authenticate(null), { code: 'SESSION_INVALID' })
 })
+
+test('default randomToken menghasilkan token acak base64url berbeda tiap login', async () => {
+  const sessions = makeSessions()
+  const master = makeMaster()
+  const auth = createAuth({
+    loadMaster: async () => master,
+    sessions,
+    ttlSeconds: 60,
+    now: () => 1_800_000_000_000,
+    nikMaxLength: 100,
+    passwordMaxLength: 1024,
+  })
+
+  const first = await auth.login('00123', ' pass ')
+  const second = await auth.login('00123', ' pass ')
+  assert.notEqual(first.token, second.token)
+  assert.match(first.token, /^[A-Za-z0-9_-]{43}$/)
+  assert.match(second.token, /^[A-Za-z0-9_-]{43}$/)
+})
