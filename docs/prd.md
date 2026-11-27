@@ -1,0 +1,500 @@
+# Product Requirements Document — Feedback Bucket List
+
+**Versi:** 1.2 — MVP feedback Store, kompatibel AppSheet
+
+**Tanggal:** 2026-11-27
+
+**Status:** Spesifikasi proyek selanjutnya; bukan implementasi atau bukti kelulusan UAT.
+
+## 1. Tujuan Produk
+
+Feedback Bucket List membantu toko menindaklanjuti artikel yang mengalami incomplete sales. MVP hanya mencakup login → daftar artikel toko → feedback bersyarat → selesai. Upload dan download tetap melalui AppSheet existing. PRD ini menjadi acuan utama; `docs/flow.md` menjabarkan flow yang harus mengikuti struktur dan aturan PRD.
+
+Tujuan utama:
+
+- Mempercepat feedback melalui satu form per store–SKU–batch.
+- Tetap menampilkan seluruh invoice, tanggal incomplete, alasan, dan kuantitas sumber.
+- Mempertahankan nama sheet, header, dan nilai existing yang masih dipakai AppSheet.
+- Memakai konsep autentikasi proyek portal: master akun bersama, sesi Redis, validasi akses oleh backend.
+- Menentukan kewajiban feedback melalui `Status Download`: kosong berarti wajib feedback, `NO` berarti feedback berhasil.
+- Setelah feedback tersimpan, seluruh baris Data terkait menjadi `Status = Done` dan `Status Download = NO`; `Input.Status Pengerjaan` tetap `Not Done`, sebagai status awal sumber, bukan status terkini Data.
+
+**Batas proyek:** Feedback Bucket List merupakan aplikasi berbeda dan mandiri, bukan fitur/modul portal. Hanya konsep autentikasi yang mengikuti portal; aturan akses dan alur bisnisnya milik aplikasi ini.
+
+## 2. Cakupan
+
+### Termasuk MVP
+
+- Login Store, pemulihan sesi, logout, dan otorisasi berdasarkan master role/store.
+- Daftar bucket berdasarkan store sesi; pencarian artikel dan filter batch/status.
+- Pemilihan artikel, detail seluruh invoice/tanggal incomplete, form feedback bersyarat.
+- Submit satu feedback per kelompok, lihat hasil tersimpan secara read-only, dan label selesai pada daftar artikel.
+- Perlindungan submit duplikat, deteksi perubahan sumber, rekonsiliasi kegagalan tulis, serta pencatatan aktor/waktu mutasi yang diperlukan.
+- Pembacaan master TP Sloc dan alasan Tidak di TP dari sheet existing.
+- Rate limit berbasis Redis, kontrol keamanan backend/frontend berbasis OWASP, deployment frontend Cloudflare dan embed Google Sites.
+
+### Ditunda ke fitur berikutnya
+
+- Edit feedback dan halaman Feedback Saya terpisah.
+- Dashboard Store/Admin, akses operasional Admin, upload/preview/validasi import, report dan ekspor aplikasi baru.
+- Rincian prioritas dan prasyarat terdapat pada Bagian 15. Fitur tersebut tidak menjadi syarat kelulusan MVP.
+
+### Tidak termasuk
+
+- Mengubah header, mengganti nama sheet, atau memigrasikan data AppSheet secara otomatis.
+- CRUD akun, role, dan store; registrasi, reset password, MFA, atau SSO.
+- Eksekusi TP ke sistem ERP, verifikasi receipt otomatis, atau sinkronisasi stok ERP.
+- Approval berjenjang, lampiran foto, notifikasi, dan penghapusan feedback permanen.
+- Mengubah perilaku autentikasi portal existing sebagai bagian penyusunan dokumen ini.
+
+## 3. Akses Pengguna dan Autentikasi
+
+| Role produk | Akses |
+|---|---|
+| Store | Lihat artikel dan hasil feedback store sesi sendiri; submit feedback kelompok yang belum selesai |
+| Admin | Pengelolaan upload/download tetap melalui AppSheet; halaman/API Admin aplikasi baru ditunda |
+| Belum login / role tidak dipetakan | Tidak mendapat data operasional |
+
+### Konsep auth yang dipertahankan
+
+- Master bersama: `user`, `role`, dan `store`; tidak menggandakan akun.
+- NIK/username dari `user.user`, identitas akun dari `user.id`, nama dari `user.Nama`, role dari `user.role_id`, store dari `user.store`.
+- Backend memeriksa kredensial; password tidak di-trim, tidak dikirim kembali, dan tidak dicatat di log.
+- Jika NIK duplikat, hanya tepat satu akun yang cocok dengan password boleh login; hasil ambigu ditolak.
+- Token acak opaque melalui Bearer, sesi Redis dengan expiry absolut, pemulihan sesi saat reload, pencabutan saat logout.
+- Namespace sesi/cache aplikasi terpisah dari portal. Berbagi akun tidak berarti berbagi sesi atau menerima token portal otomatis.
+- Frontend mengikuti pola sessionStorage dengan fallback memory existing; bukan localStorage atau token dalam URL.
+- Backend memvalidasi akun, role, dan store terkini; sesi tidak boleh mempertahankan akses lama setelah master berubah.
+- Rate limit login, pesan kredensial salah seragam, HTTPS, CORS terbatas, serta kegagalan master/Redis ditangani fail-closed.
+
+Aturan akses aplikasi baru ditentukan sendiri; pembatasan login portal bukan persyaratan aplikasi ini. ID role yang diizinkan sebagai Store perlu dipetakan ke master sebelum implementasi, bukan disimpulkan dari nama role atau disalin dari portal. Admin tidak otomatis mendapat akses lintas toko pada MVP. Portal existing tidak diubah. Durasi expiry absolut sesi harus ditetapkan sebelum implementasi; reload tidak memperpanjangnya.
+
+Store wajib memiliki referensi store master yang valid. Store tidak dapat memilih store lain melalui body, URL, atau filter. `Pic` menyimpan NIK dari sesi; metadata aktor menggunakan identitas stabil `user.id`. Hasil feedback hanya dapat dibaca dalam store sesi. Tidak tersedia endpoint edit pada MVP; kebijakan pembuat akun versus seluruh PIC satu toko diputuskan saat fitur edit direncanakan.
+
+**Risiko keamanan sumber akun:** master existing menggunakan password plaintext. Kompatibilitas ini tidak berarti penyimpanan tersebut aman. Batasi akses spreadsheet dan service account; jangan menyalin kredensial ke data bucket, log, ekspor, atau frontend. Migrasi keamanan sumber bersama membutuhkan keputusan terpisah.
+
+## 4. Sumber Data dan Kompatibilitas AppSheet
+
+Google Sheets menjadi sumber kebenaran data. Browser hanya mengakses backend; kredensial Google dan akses Redis tidak tersedia di frontend. Spreadsheet operasional aplikasi baru belum ditentukan; jangan menganggap spreadsheet portal menjadi target tulis.
+
+### Aturan kompatibilitas wajib
+
+- Nama sheet dan seluruh header di bawah dipertahankan persis: kapitalisasi, spasi, tanda baca, serta urutannya.
+- Jangan mengganti `ID` menjadi `id`, `Key D` menjadi `Key`, atau `Created at` menjadi `created_at` pada Sheets.
+- Jangan menambah kolom teknis ke empat sheet existing tanpa persetujuan pemilik.
+- Nama internal seperti `BUCKET_ITEMS`, `FEEDBACK`, `PENDING`, dan `SUBMITTED` hanya istilah aplikasi; bukan instruksi membuat/mengganti sheet atau menulis enum baru ke kolom legacy.
+- Relasi kelompok memakai kolom existing `Bucket List Input.id` dan `Bucket List Data.Key Unique`; tidak membutuhkan tabel relasi tambahan. Jika metadata versi/audit/identitas aktor perlu persisten, penyimpanannya harus disetujui tanpa mengubah header existing. Redis cache bukan pengganti permanen untuk metadata penting.
+- Jangan menghapus, menimpa formula, atau menormalisasi massal data existing saat onboarding.
+
+### 4.1 Sheet `Bucket List Data`
+
+Header persis, berurutan:
+
+```text
+ID
+Incomplete Date
+Invoice Date
+BU
+Channel
+Store Code
+Store Name
+Invoice No
+SKU
+SKU Name
+Reason
+Total Unrealized Sales
+QTY Incomplete
+Status
+Created at
+Upload By
+Key Unique
+Batch
+Key D
+Status Download
+```
+
+| Kolom | Makna dan aturan |
+|---|---|
+| `ID` | Identitas baris sumber; pertahankan ID existing, generate hanya untuk baris baru yang belum memiliki ID |
+| `Incomplete Date` | Timestamp kejadian incomplete, bukan tanggal upload |
+| `Invoice Date` | Timestamp invoice |
+| `BU` | Business unit; kosong di contoh, sehingga tidak otomatis diwajibkan |
+| `Channel` | Kanal penjualan, misalnya RR MApps, Ace Online, Shopee |
+| `Store Code`, `Store Name` | Kode toko sebagai referensi; nama untuk tampilan dan pemeriksaan konsistensi |
+| `Invoice No` | Nomor invoice, disimpan sebagai teks |
+| `SKU`, `SKU Name` | Kode artikel sebagai teks dan nama artikel |
+| `Reason` | Alasan incomplete sumber; bukan alasan Tidak di TP |
+| `Total Unrealized Sales` | Nilai penjualan tidak terealisasi; angka nonnegatif, tanpa pemisah ribuan tersimpan |
+| `QTY Incomplete` | Kuantitas incomplete sumber; angka positif, presisi mengikuti sumber yang disepakati |
+| `Status` | Status awal sumber `Not Done`; setelah feedback tersimpan diubah menjadi `Done` pada seluruh baris kelompok terkait. Kewajiban feedback tetap diperiksa melalui `Status Download` |
+| `Created at` | Waktu pembuatan/import baris; existing tidak ditimpa |
+| `Upload By` | Nama Admin dari sesi untuk upload baru; existing dipertahankan |
+| `Key Unique` | Kunci kelompok `Store Code:SKU:DD-MM-YYYY` dari tanggal `Created at` |
+| `Batch` | Label `Batch : DD-MM-YYYY` dari tanggal `Created at` |
+| `Key D` | Kunci unik data dari store, SKU, dan timestamp incomplete; keunikan sudah diuji pemilik, lihat Bagian 5 |
+| `Status Download` | Kosong = toko wajib feedback; `NO` = feedback berhasil. Diubah menjadi `NO` pada seluruh baris dengan `Key Unique` yang sama dengan `id` feedback tersimpan; bukan penanda ekspor report |
+
+### 4.2 Sheet `Bucket List Input`
+
+Header persis, berurutan:
+
+```text
+id
+Key
+Batch
+Status Pengerjaan
+Store
+Invoice
+SKU
+SKU Name
+Qty Incomplete
+Reason
+TP Sloc
+Qty TP
+No. Article Document
+Reason Tidak di TP
+Input nomor receipt dari barang/invoice yang tidak di TP karena sudah terjual
+Sudah di TP Sebelumnya kemana?
+Silahkan input nomor Article Dokumen TP
+Detail Reason
+Pic
+Created at
+```
+
+- `id` unik untuk satu feedback kelompok: `Store:SKU:DD-MM-YYYY`, tanggal berasal dari batch sumber, bukan tanggal submit.
+- `id` mengambil nilai `Key Unique` kelompok sumber secara persis. Relasi satu feedback ke seluruh invoice memakai `Input.id = Data.Key Unique`, bukan `Key` atau `Key D`.
+- `Key` mereferensikan `Key D` sumber sesuai kontrak legacy. Contoh existing menyimpan satu kunci, bukan array; field ini tidak membatasi cakupan feedback ke satu invoice.
+- `Batch`, `Store`, `SKU`, dan `SKU Name` diturunkan backend dari kelompok terpilih, bukan input bebas.
+- `Invoice`, `Qty Incomplete`, dan `Reason` merupakan konteks sumber. Contoh hanya menunjukkan satu invoice/alasan; representasi beberapa baris harus disepakati sebelum implementasi.
+- `TP Sloc` berasal dari master hasil TP. Field lanjutan mengikuti Bagian 7.
+- `Pic` diisi backend dari NIK sesi. Identitas akun stabil untuk otorisasi/audit harus tersedia di metadata pendamping, bukan dipercaya dari `Pic` kiriman browser.
+- `Created at` merupakan waktu submit pertama; retry/rekonsiliasi tidak menggantinya. Fitur edit ditunda.
+- `Status Pengerjaan` untuk feedback baru tetap `Not Done`, sesuai status awal Data sebelum submit. Setelah Data menjadi `Done`, kolom ini tidak ikut berubah. Jangan menulis `SUBMITTED` atau `Done`. Periksa formula/automation existing untuk mempertahankan perilaku ini tanpa menimpa formula atau mengubah header.
+
+### 4.3 Sheet `Bucket List Reason Tidak di TP`
+
+Header: `id`, `Tidak di TP List`.
+
+| id | Tidak di TP List |
+|---|---|
+| 1 | Product ditemukan di display dept |
+| 2 | Product ditemukan di gudang |
+| 3 | Product ditemukan di top shelving |
+| 4 | Product ditemukan di cross departement |
+| 5 | Product sudah di WO |
+| 6 | Sudah terjual |
+| 7 | Salah Jual |
+| 8 | Sudah di TP sebelumnya |
+| 9 | Inused Store |
+| 10 | Akan dikirim ke DC |
+| 11 | Warranty belum di approve |
+| 12 | Kesalahan CS (salah incomplete) |
+| 13 | TB ke Site Bazzar ADF |
+| 14 | Fisik dan Sistem Sudah Balance (stok nol) |
+| 15 | Product Kosong |
+| 16 | Lainnya |
+
+### 4.4 Sheet `Bucket List Hasil TP`
+
+Header: `id`, `TP Sloc`.
+
+| id | TP Sloc |
+|---|---|
+| 1 | Tidak di TP |
+| 2 | 1001 (Barang Rusak/ADF) |
+| 3 | 1009 (Barang Cycle count) |
+| 4 | 1018 (Pesanan Customer) |
+
+Pilihan dibaca dari sheet, tidak diduplikasi sebagai daftar hardcoded yang dapat berbeda dari AppSheet. Nilai tersimpan mengikuti label existing; ID master dapat digunakan secara internal.
+
+## 5. Identitas, Keunikan, dan Pengelompokan
+
+### 5.1 Tiga tingkat identitas
+
+| Tingkat | Identitas | Fungsi |
+|---|---|---|
+| Baris sumber | `Bucket List Data.ID` | Menunjuk satu baris fisik/sumber |
+| Kejadian incomplete | `Bucket List Data.Key D` | Kunci unik data; sudah diuji dan dikonfirmasi pemilik |
+| Kelompok feedback | `Bucket List Data.Key Unique` = `Bucket List Input.id` | Satu feedback per store–SKU–tanggal batch |
+
+`Key Unique` tidak unik per baris sumber. Beberapa invoice/tanggal incomplete dapat mempunyai `Key Unique` sama dan memang harus muncul dalam satu kelompok artikel. Jangan menduplikasi form per invoice.
+
+Contoh kelompok: `A492:10452528:23-11-2026`, batch `Batch : 23-11-2026`. Submit pada 24 November untuk kelompok tersebut tetap memakai tanggal 23 November dalam `id`.
+
+### 5.2 Format `Key D`
+
+Deskripsi bisnis menyebut `store code:sku:tanggal incomplete`, tetapi contoh aktual tanpa separator, misalnya:
+
+```text
+A4921045252806/20/2024 11:24:00
+```
+
+Kontrak draft mengikuti contoh existing: gabungan `Store Code` + `SKU` + incomplete berformat `MM/DD/YYYY HH:mm:ss`. Timestamp lengkap dipertahankan; jangan memotong ke tanggal karena artikel sama dapat incomplete beberapa kali sehari. Nilai existing tetap dipertahankan; perbedaan representasi tidak dinormalisasi diam-diam.
+
+**Keputusan pemilik:** `Key D` sudah diuji dan unik pada data bisnis. Gunakan kontrak existing tanpa menambahkan invoice, separator, atau mengganti struktur key. Keunikan `Key D` bukan blocker desain; validasi duplikat import tetap diperlukan untuk mencegah upload ulang data sama.
+
+### 5.3 Batch dan upload ulang
+
+MVP tidak menyediakan import dan tidak membuat ulang ID/key/batch. Upload tetap melalui AppSheet. Aturan berikut menjadi kontrak pembacaan sumber dan acuan fitur import berikutnya, bukan pekerjaan import dalam MVP.
+
+- Batch mengikuti tanggal pembuatan/upload dalam zona waktu bisnis yang disetujui; usulan `Asia/Jakarta`.
+- Satu timestamp upload dibekukan untuk proses import baru agar tidak terpecah saat melewati tengah malam.
+- Upload pada tanggal sama menghasilkan kelompok store–SKU yang sama; bukan batch baru berdasarkan setiap klik upload.
+- ID/key/tanggal existing yang valid tidak diganti ketika mengimpor ulang data existing.
+- Duplikat `Key D` identik tidak membuat baris baru secara otomatis; konflik isi wajib ditampilkan untuk review.
+- Kemunculan `Key D` yang sama pada batch berbeda memerlukan kebijakan carry-forward. Draft menolak duplikasi lintas batch sampai kebijakan disetujui, bukan menganggap kejadian tersebut baru.
+- Jika AppSheet menambahkan baris setelah submit dan `Status Download` masih kosong, kelompok tidak dianggap selesai. MVP menampilkan perlu review dan memblokir submit feedback kedua. Penyelesaian perubahan cakupan dilakukan secara terkendali melalui AppSheet sampai alur review disetujui; rekonsiliasi teknis bukan izin otomatis memperluas cakupan feedback lama.
+
+### 5.4 Relasi feedback ke beberapa baris
+
+Satu feedback mencakup seluruh baris data dengan `Key Unique` sama. Daftar invoice/tanggal/alasan dibaca langsung dari `Bucket List Data` melalui relasi berikut, bukan dari satu nilai `Invoice` di sheet Input:
+
+```text
+Bucket List Input.id = Bucket List Data.Key Unique
+```
+
+Urutan submit wajib:
+
+1. Backend memvalidasi sesi store, kelompok artikel/batch, serta isi feedback.
+2. Simpan satu feedback dengan `id` persis sama dengan `Key Unique` kelompok dan `Status Pengerjaan = Not Done`.
+3. Set `Status = Done` dan `Status Download = NO` pada SELURUH baris Data yang `Key Unique`-nya cocok; verifikasi store dan SKU sesuai sesi/kelompok. `Input.Status Pengerjaan` tetap `Not Done`.
+4. Berikan respons sukses hanya setelah feedback dan seluruh perubahan status terkonfirmasi tersimpan.
+
+Contoh: artikel `10452528` untuk toko `A492` pada batch `23-11-2026` memiliki dua invoice dan dua `Key D` berbeda, tetapi keduanya memiliki `Key Unique = A492:10452528:23-11-2026`. Satu feedback dengan `id` tersebut menyimpan `Input.Status Pengerjaan = Not Done` dan membuat kedua invoice menjadi `Data.Status = Done`, `Data.Status Download = NO`. Artikel/store/batch lain tidak berubah.
+
+| Status Download pada kelompok | Makna |
+|---|---|
+| Seluruh baris kosong | Belum feedback; toko wajib feedback |
+| Seluruh baris `NO` dan feedback tersimpan | Kewajiban feedback selesai; UI sukses juga mensyaratkan seluruh `Data.Status = Done` dan hasil penulisan terkonfirmasi |
+| Campuran kosong dan `NO` | Masih ada baris wajib feedback; jangan tandai kelompok selesai |
+
+Jika feedback tersimpan tetapi pembaruan status gagal, tampilkan proses belum selesai dan rekonsiliasi memakai `id` yang sama, tanpa membuat feedback kedua atau meminta toko mengisi ulang isi feedback. Status `NO` tanpa feedback terkait merupakan inkonsistensi yang perlu rekonsiliasi, bukan bukti submit baru berhasil. Nilai selain kosong/`NO` belum didefinisikan; laporkan untuk review tanpa menafsirkannya otomatis.
+
+Kolom legacy `Key`, `Invoice`, `Reason`, dan `Qty Incomplete` tetap dipertahankan. Aturan pengisian field ringkasan tersebut masih perlu disepakati, tetapi bukan penentu relasi banyak invoice dan tidak memerlukan tabel relasi tambahan.
+
+## 6. Alur Utama
+
+```mermaid
+flowchart TD
+    A[Upload melalui AppSheet existing] --> G[Store login]
+    G --> H[Validasi sesi dan tampilkan artikel store per batch]
+    H --> I[Pilih artikel]
+    I --> J[Tampilkan seluruh invoice, tanggal incomplete, qty, dan reason]
+    J --> K[Isi satu form feedback artikel]
+    K --> L{Validasi berhasil?}
+    L -- Tidak --> K
+    L -- Ya --> M[Simpan Input dengan id sama dengan Key Unique]
+    M --> N[Input Status Pengerjaan tetap Not Done]
+    N --> O[Data Status Done dan Status Download NO untuk seluruh baris cocok]
+    O --> P{Seluruh penulisan terkonfirmasi?}
+    P -- Ya --> Q[Selesai dan hasil read-only]
+    P -- Tidak --> R[Belum terkonfirmasi dan rekonsiliasi id sama]
+```
+
+Label UI utama: **Belum Feedback** dan **Selesai**. Istilah internal `PENDING`/`SUBMITTED` boleh digunakan tanpa ditulis ke sheet. Selesai berarti feedback tersimpan, seluruh `Data.Status = Done` dan `Status Download = NO`, serta `Input.Status Pengerjaan` tetap `Not Done`. Nilai status bertentangan atau proses parsial tampil sebagai perlu review/belum terkonfirmasi, bukan status bisnis baru di Sheets. Selesai bukan bukti eksekusi ERP atau approval Admin.
+
+## 7. Form Feedback dan Aturan Bersyarat
+
+### Konteks artikel
+
+- Toko memilih batch dan artikel; store berasal dari sesi.
+- Tampilkan SKU/nama, jumlah invoice, jumlah kejadian, total `QTY Incomplete`, dan total `Total Unrealized Sales`.
+- Tabel detail menampilkan invoice, invoice date, incomplete date lengkap, channel, reason, qty, dan nilai unrealized sales.
+- Reason sumber yang berbeda tetap terlihat per baris; tidak diganti dengan satu reason gabungan tanpa kontrak.
+- Kelompok beda batch tidak digabung walaupun store dan SKU sama.
+
+### Validasi form MVP
+
+| Kondisi | Field wajib | Field tidak aktif |
+|---|---|---|
+| Semua submit | `TP Sloc` dari master valid | Konteks sumber dan aktor tidak dapat diedit |
+| TP ke `1001`, `1009`, atau `1018` | `Qty TP` positif, `No. Article Document` | Field khusus Tidak di TP |
+| `Tidak di TP` | `Reason Tidak di TP` dari master | Field TP baru tidak diwajibkan |
+| Alasan `Sudah terjual` | `Input nomor receipt dari barang/invoice yang tidak di TP karena sudah terjual` | Field TP sebelumnya |
+| Alasan `Sudah di TP sebelumnya` | `Sudah di TP Sebelumnya kemana?`, `Silahkan input nomor Article Dokumen TP` | Field receipt |
+| Alasan `Lainnya` | `Detail Reason` | Field khusus alasan lain |
+| Alasan Tidak di TP lainnya | `Detail Reason` opsional | Receipt/TP sebelumnya kecuali memang relevan |
+
+- Nomor receipt dan dokumen disimpan sebagai teks agar nol awal tidak hilang.
+- Contoh menunjukkan `Qty TP = 5` ketika `Qty Incomplete = 1`; karena itu jangan membatasi `Qty TP <= Qty Incomplete`. Kedua angka ditampilkan terpisah.
+- Contoh legacy `Tidak di TP` masih memiliki `Qty TP`/`No. Article Document`. Data existing tersebut tetap dipertahankan dan ditampilkan sebagai legacy; jangan dibersihkan massal.
+- Saat pengguna mengganti pilihan pada form baru, field yang tidak lagi relevan tidak ikut tersimpan; konfirmasi pengosongan jika sebelumnya berisi data. Data legacy tidak dibersihkan. Representasi kosong versus `0` untuk `Qty TP` pada Tidak di TP perlu disahkan sebelum implementasi; tidak otomatis mengambil aturan `0` dari flow lama.
+- Makna `Qty Incomplete` pada feedback kelompok diusulkan sebagai jumlah qty baris terkait; perlu konfirmasi kompatibilitas AppSheet.
+- Validasi wajib di backend dan frontend. Double-click, retry, atau dua PIC bersamaan tidak boleh menciptakan dua `id` feedback sama.
+- Perubahan sumber sejak form dibuka ditolak dengan pesan muat ulang; tidak memakai last-write-wins diam-diam. Feedback existing dibaca read-only, tidak ditimpa oleh submit baru. Persyaratan edit/versi sebelum-sesudah berlaku pada fase berikutnya.
+
+## 8. Kebutuhan Fungsional
+
+| ID | Kebutuhan |
+|---|---|
+| FR-01 | Login/logout/pemulihan sesi menggunakan master bersama dan sesi aplikasi terisolasi |
+| FR-02 | Otorisasi store pada setiap request operasional; tidak tersedia akses lintas toko atau endpoint Admin dalam MVP |
+| FR-03–06 | Ditunda: upload, preview, validasi import, dan ringkasan hasil; tetap melalui AppSheet |
+| FR-07 | Store melihat daftar artikel hanya untuk store sesi, dengan pencarian SKU/nama dan filter batch/status |
+| FR-08 | Detail artikel menunjukkan seluruh baris invoice/tanggal incomplete tanpa menghilangkan kejadian berulang |
+| FR-09 | Submit satu feedback per store–SKU–batch dengan validasi bersyarat dan keunikan `id` |
+| FR-09A | Gunakan `Input.id = Data.Key Unique`; Input `Status Pengerjaan` tetap `Not Done`; seluruh baris Data cocok menjadi `Status = Done` dan `Status Download = NO`; sukses menunggu seluruh penulisan terkonfirmasi |
+| FR-10 | Hasil feedback store sesi dapat dibaca read-only; edit ditunda |
+| FR-11 | Master hasil TP dan alasan Tidak di TP dibaca dari sheet existing; referensi tidak valid tidak boleh disimpan |
+| FR-12–14 | Ditunda: dashboard, report, filter Admin dan ekspor; download tetap melalui AppSheet |
+| FR-15 | Mutasi terkonfirmasi mencatat audit; konflik edit, kegagalan tulis, dan hasil tulis ambigu tidak menyebabkan duplikasi otomatis |
+| FR-16 | Perubahan oleh AppSheet terdeteksi melalui pembacaan/sinkronisasi ulang; UI menyediakan refresh dan waktu pembaruan terakhir |
+| FR-17 | Rate limit Redis untuk login, pembacaan, dan submit; penolakan `429` dengan `Retry-After` tanpa mutasi |
+| FR-18 | Deployment frontend Cloudflare dan embed Google Sites dengan CSP, CORS, dan penyimpanan sesi teruji; tersedia tautan buka aplikasi langsung |
+
+Endpoint upload, edit, report, dan ekspor tidak dibuat dalam MVP. Saat import dibangun pada fase berikutnya, usulan all-or-nothing perlu dibuktikan terhadap kemampuan Sheets; jangan menyamarkan sukses parsial sebagai transaksi penuh.
+
+## 9. Halaman dan UX
+
+| Halaman | Isi utama |
+|---|---|
+| Login | NIK/password, tampilkan password, error seragam, loading |
+| Bucket Artikel | Pencarian SKU/nama, filter, pagination, qty dan jumlah invoice |
+| Detail Artikel / Feedback | Konteks sumber, daftar invoice/tanggal, satu form bersyarat |
+| Hasil Feedback | Tampilan read-only dalam detail artikel; bukan halaman terpisah wajib |
+
+Frontend mengikuti proyek: Vite React, komponen shadcn/ui, tombol rounded. Implementasi frontend wajib memakai skill `shadcn`, `shadcn-ui`, MCP shadcn, serta sumber dokumentasi `docs/llms.txt`. Dokumen ini tidak menjalankan implementasi UI.
+
+UI responsif desktop/mobile, form berlabel, navigasi keyboard, fokus error jelas, konfirmasi perubahan belum tersimpan, serta state loading/kosong/gagal/sesi habis. Tanggal ditampilkan dengan zona waktu eksplisit; kode dan nomor dokumen tidak kehilangan nol awal.
+
+## 10. Perhitungan dan Laporan Berikutnya
+
+MVP hanya menampilkan konteks artikel dan hasil feedback. Dashboard/report/ekspor di bawah menjadi aturan fase berikutnya, bukan cakupan delivery MVP.
+
+- Jumlah bucket sumber = jumlah baris sumber valid, bukan jumlah feedback.
+- Jumlah artikel kerja = jumlah kelompok store–SKU–batch.
+- Progress feedback = kelompok dengan feedback tersimpan dan seluruh `Status Download = NO` / kelompok yang memenuhi syarat × 100%; kelompok dengan baris kosong belum selesai. Denominator nol menampilkan 0% atau tanpa data, bukan error.
+- Total qty incomplete dan unrealized sales dijumlahkan dari sumber tepat sekali.
+- `Qty TP` dihitung dari feedback tepat sekali per kelompok, bukan diulang untuk setiap invoice.
+- Ekspor detail dapat mengulang konteks feedback per baris sumber untuk pelacakan, tetapi harus menandai tingkat data agar total `Qty TP` tidak terhitung ganda.
+- Kolom feedback legacy tetap memiliki header persis saat menyediakan ekspor kompatibel sheet. Report gabungan merupakan output terpisah, bukan penggantian struktur sheet.
+- Ekspor tidak mengubah `Status Download`. Field ini penanda kewajiban/keberhasilan feedback, bukan riwayat download report.
+
+## 11. Arsitektur, Integritas, dan Keamanan
+
+Aplikasi mandiri, bukan penyesuaian modul portal. Stack disepakati:
+
+| Bagian | Teknologi / deployment |
+|---|---|
+| `backend/` | Node.js + Express; manifest saat review menyatakan Express `^5.3.0` |
+| Redis | URL disediakan pemilik melalui secret environment backend; sesi, rate limit, cache terbatas dan koordinasi writer aplikasi |
+| `frontend/` | Vite + React + TypeScript, shadcn/ui, tombol rounded; manifest menyatakan Vite `^8`, React `^19.3.1` |
+| Data | Google Sheets existing; master auth dan spreadsheet operasional dipetakan eksplisit |
+| Frontend produksi | Cloudflare Pages untuk SPA statis, di-embed dalam Google Sites |
+| Backend produksi | Hosting Node.js yang mendukung Express dan koneksi Redis; provider/URL masih perlu ditentukan. Deployment Express ke Workers tidak diasumsikan kompatibel tanpa verifikasi runtime/adapter |
+
+Dokumen ini tidak memasang Redis client atau paket keamanan; dependency aktual diverifikasi saat implementasi. URL Redis, token dan service account tidak boleh dimasukkan ke `VITE_*`, source, PRD atau bundle frontend.
+
+- Parsing tanggal eksplisit: contoh input `M/D/YYYY H:mm:ss`; jangan memakai parsing locale browser yang ambigu. Format ekspor/key ditentukan terpisah dari tampilan.
+- Validasi header dilakukan sebelum penulisan; sheet master autentikasi tetap read-only.
+- Kode store/SKU/ID/invoice/receipt/dokumen disimpan sebagai teks; angka uang/qty divalidasi tanpa pembulatan diam-diam.
+- Gunakan penulisan literal untuk mencegah formula injection; file ekspor juga harus mengamankan nilai awal `=`, `+`, `-`, atau `@` tanpa merusak nilai pada sheet sumber.
+- Mutasi memakai koordinasi backend, pengecekan versi/sumber terkini, dan rekonsiliasi hasil tulis ambigu sebelum retry.
+- Redis lock hanya mengoordinasikan writer aplikasi sendiri, tidak mengunci AppSheet. Perlu kebijakan single-writer per kelompok atau deteksi konflik eksternal sebelum menjanjikan jaminan konsistensi.
+- Feedback dan status terkait tidak boleh sukses sebagian tanpa terdeteksi. Jika tidak dapat ditulis atomik, metadata rekonsiliasi wajib persisten dan UI menunjukkan status belum terkonfirmasi.
+- Cache tidak boleh membocorkan store lain atau memakai data kadaluwarsa untuk mengizinkan mutasi.
+- Master Tidak di TP/TP Sloc kosong atau tidak valid memblokir submit dengan error jelas, bukan fallback pilihan bebas.
+- Log tidak memuat password, token, service account key, atau payload operasional lengkap. Audit memuat identitas aktor dan perubahan yang diperlukan dengan akses terbatas.
+- Endpoint detail tidak boleh membocorkan keberadaan data toko lain; filter frontend bukan kontrol keamanan.
+
+### 11.1 Rate limit MVP
+
+- Counter terpusat Redis, namespace aplikasi terpisah, operasi penghitung atomik dan TTL; berlaku lintas instance backend, bukan limiter memory saja.
+- Login: batas per IP dan kombinasi identitas login + IP; jangan hanya global per NIK karena dapat dipakai mengunci akun orang lain. Identitas pada key dibatasi/dihash, bukan password/token mentah.
+- Request terautentikasi: batas pembacaan per akun dan batas submit lebih ketat per akun/kelompok, disertai perlindungan IP agregat. Submit identik tetap memakai aturan idempotensi, bukan bergantung limiter.
+- Nilai ambang/window ditetapkan sebelum rilis melalui konfigurasi dan uji beban toko berbagi NAT; angka belum dianggap keputusan final.
+- Balasan `429` dan `Retry-After`; UI menjelaskan waktu tunggu, tidak melakukan retry mutasi otomatis. Redis tidak tersedia: login dan request terlindungi ditolak sementara tanpa bypass kontrol.
+- Konfigurasi Express `trust proxy` hanya untuk proxy/jalur tepercaya. Jangan percaya `X-Forwarded-For` atau `CF-Connecting-IP` dari request langsung tanpa validasi asal proxy; IP palsu tidak boleh melewati limiter.
+
+### 11.2 Baseline keamanan OWASP
+
+Kontrol berikut wajib sejak MVP; ini target verifikasi, bukan klaim sertifikasi atau bahwa semua risiko OWASP sudah tertutup.
+
+| Risiko | Kontrol backend/frontend |
+|---|---|
+| Broken access control / IDOR | Validasi sesi dan store terkini setiap request; whitelist field mutasi; abaikan/tolak aktor/store/status kiriman browser; cek kepemilikan kelompok di server |
+| Authentication failures | Token opaque acak kriptografis, expiry absolut, revoke logout, pesan login seragam, rate limit; jangan log password/token. Plaintext master legacy tetap risiko terpisah, bukan praktik aman |
+| Injection / XSS | Validasi tipe, panjang, enum/master, ukuran JSON dan pagination; tulis Sheets literal; React escaping, tanpa HTML mentah dari input/sheet atau `eval`; URL/protokol eksternal dibatasi |
+| Misconfiguration / cryptography | HTTPS frontend/API, TLS Redis produksi dan ACL least privilege; secret environment backend; header keamanan termasuk CSP, HSTS dan `nosniff`; error publik tanpa stack trace |
+| Resource abuse / SSRF | Batas body/request, timeout upstream, rate limit; client tidak dapat menentukan URL Sheets/Redis, range bebas atau target fetch backend |
+| Integrity / logging / dependencies | Cek sumber terkini, cegah duplikasi, rekonsiliasi hasil ambigu; audit minimum terkontrol; lockfile, audit dependency dan triage kerentanan sebelum rilis |
+
+Bearer dikirim eksplisit melalui header `Authorization`, bukan cookie ambient atau URL. Jangan menambah auth cookie tanpa desain CSRF baru. CORS bukan autentikasi; origin API di-allowlist untuk origin frontend Cloudflare/custom domain, bukan otomatis `sites.google.com` hanya karena halaman di-embed. Jangan menerima origin `null` secara umum.
+
+Token pada sessionStorage memiliki risiko pencurian bila XSS; CSP dan escaping tetap wajib. Jika storage diblokir dalam iframe, fallback memory; reload mungkin meminta login lagi. Tidak menyimpan token di localStorage, query/hash URL, analytics, atau `postMessage`.
+
+### 11.3 Cloudflare dan embed Google Sites
+
+- Header frontend diatur pada hosting Cloudflare, tidak cukup middleware Express. CSP membatasi script/resource dan `connect-src` ke API yang disetujui; tidak membuka `*` demi embed.
+- CSP `frame-ancestors` mengizinkan hanya origin ancestor Google Sites/custom domain yang diperlukan. Verifikasi seluruh rantai iframe aktual saat staging; pembatasan path halaman Google Sites bukan isolasi yang bisa dijanjikan lewat allowlist origin.
+- `X-Frame-Options: DENY`/`SAMEORIGIN` pada frontend akan menghalangi embed lintas origin; jangan mengirim header yang bertentangan pada halaman yang memang di-embed. API tetap tidak perlu dapat di-frame. Header `frame-ancestors` harus dikirim melalui HTTP, bukan meta HTML.
+- Uji login, storage, preflight CORS, refresh, layout mobile, fokus keyboard, dan logout pada embed aktual serta akses langsung. Jika iframe menghasilkan origin opaque/storage terblokir, jangan melonggarkan CORS atau memindahkan token ke URL; sediakan buka aplikasi langsung.
+- Respons auth/data operasional memakai `Cache-Control: no-store`; Cloudflare/CDN/service worker tidak boleh meng-cache token atau data privat lintas akun. Aset statis dapat di-cache sesuai build.
+
+## 12. Acceptance Criteria
+
+| ID | Skenario lulus |
+|---|---|
+| AC-01 | Header empat sheet tetap persis dan AppSheet existing tetap membaca data setelah uji staging |
+| AC-02 | Store A tidak bisa membaca/submit bucket atau feedback Store B, termasuk manipulasi URL/body; endpoint edit/report/Admin tidak tersedia pada MVP |
+| AC-03 | Store hanya berhasil login jika role dipetakan dan store master valid; role lain tidak otomatis mendapat akses |
+| AC-04 | Store–SKU yang sama dengan timestamp incomplete berbeda tetap tersimpan sebagai kejadian berbeda |
+| AC-05 | Beberapa invoice/tanggal dalam store–SKU–batch tampil dalam satu kelompok artikel dan satu form |
+| AC-06 | Submit besok untuk batch hari ini tetap memakai `id` berbasis tanggal batch, bukan tanggal submit |
+| AC-07 | MVP tidak mengubah ID/Key D/Key Unique/batch sumber dari AppSheet; konflik sumber memblokir submit tanpa menimpa data |
+| AC-08 | Dua request submit kelompok sama menghasilkan maksimal satu feedback `id`; request kedua mendapat hasil existing atau konflik yang jelas |
+| AC-09 | Pilihan TP mewajibkan qty/dokumen; qty lebih besar dari incomplete tidak ditolak hanya karena perbandingan tersebut |
+| AC-10 | Tidak di TP mewajibkan alasan; Sudah terjual mewajibkan receipt; Sudah di TP sebelumnya mewajibkan lokasi/dokumen; Lainnya mewajibkan detail |
+| AC-11 | Dua invoice dalam kelompok mendapat `Data.Status = Done`, `Status Download = NO`; satu `Input.id = Data.Key Unique` tersimpan dengan `Status Pengerjaan = Not Done`; sukses menunggu seluruh penulisan terkonfirmasi |
+| AC-12 | MVP tidak menyediakan edit; retry tidak mengubah isi feedback existing, `id` atau `Created at`; perubahan sumber sejak form dibuka ditolak |
+| AC-13 | Baris tambahan dari AppSheet dengan `Status Download` kosong membuat kelompok perlu tindak lanjut; jika feedback sudah ada, MVP memblokir submit kedua dan meminta review AppSheet |
+| AC-14 | Konteks artikel tidak menggandakan qty/value sumber; agregasi report fase berikutnya menghitung Qty TP sekali per kelompok |
+| AC-15 | Sesi habis/logout menghapus akses; role/store yang berubah diperiksa sebelum request berikutnya diizinkan |
+| AC-16 | Gangguan Sheets/Redis, timeout ambigu, dan perubahan AppSheet tidak menampilkan sukses palsu atau mengirim ulang mutasi otomatis |
+| AC-17 | Timestamp tidak salah bulan/hari; nol awal SKU/invoice/dokumen tetap utuh |
+| AC-18 | Form dapat dipakai keyboard dan mobile; loading, empty, error, konflik, dan field bersyarat teruji |
+| AC-19 | Update status hanya mengenai baris dengan `Key Unique` tepat sama dengan `Input.id`; store/SKU/batch lain tidak berubah |
+| AC-20 | Feedback tersimpan tetapi update status gagal tidak menghasilkan sukses palsu atau feedback duplikat; rekonsiliasi memakai `id` sama |
+| AC-21 | Rate limit lintas instance menolak kelebihan request dengan `429`/`Retry-After`; IP spoofing tidak bypass; kegagalan Redis tidak membuka akses |
+| AC-22 | Payload invalid/terlalu besar, field store/aktor/status palsu, XSS dan formula injection ditolak/ditampilkan aman; secret tidak ditemukan dalam bundle/log/respons |
+| AC-23 | CSP mengizinkan embed staging Google Sites yang disetujui dan menolak ancestor lain; CORS hanya origin frontend yang disetujui; alur login sampai selesai diuji di iframe dan akses langsung |
+| AC-24 | Logout/sesi habis membersihkan state privat; respons auth/operasional tidak di-cache CDN; dependency runtime ditinjau terhadap kerentanan sebelum rilis |
+
+## 13. Keputusan Wajib Sebelum Implementasi
+
+Draft dapat direview sekarang. Implementasi belum boleh mengunci asumsi berikut:
+
+1. **Mapping role dan sesi:** tetapkan ID master yang boleh menjadi Store dan durasi expiry absolut sesi; tidak mewarisi pembatasan portal.
+2. **Metadata minimum:** setujui lokasi persisten audit/identitas aktor dan rekonsiliasi bila dibutuhkan tanpa mengubah empat header existing. Kebijakan edit ditunda, bukan blocker UI edit MVP.
+3. **Keputusan sudah tetap:** `Key D` unik; `Input.id = Data.Key Unique`; feedback baru `Input.Status Pengerjaan = Not Done`; seluruh baris Data cocok menjadi `Status = Done`, `Status Download = NO`. Kolom download kosong tetap wajib tindak lanjut. Tidak perlu meminta konfirmasi ulang keputusan ini.
+4. **Field legacy feedback:** tentukan nilai `Key`, `Invoice`, `Reason`, dan `Qty Incomplete` pada satu row feedback tanpa merusak AppSheet. Relasi banyak invoice sudah memakai `id`/`Key Unique`; metadata audit/versi hanya ditambahkan jika disetujui.
+5. **Mekanisme AppSheet:** periksa formula/automation `Status Pengerjaan` agar Input tetap `Not Done` setelah Data berubah; jangan mengubah formula existing diam-diam.
+6. **Sumber tambahan:** MVP memblokir feedback kedua dan meminta review AppSheet; kebijakan carry-forward/import baru disahkan saat fase import direncanakan.
+7. **Validasi TP:** tentukan kosong versus nol untuk Qty TP pada Tidak di TP, format banyak receipt/dokumen, serta pilihan tujuan TP sebelumnya. Field wajib mengikuti Bagian 7.
+8. **Sumber dan format:** tentukan spreadsheet operasional/auth, mata uang, presisi qty, dan zona waktu bisnis. Worksheet/format/batas upload aplikasi ditunda bersama fitur import.
+9. **Writer AppSheet:** sepakati kepemilikan penulisan/konflik agar dua aplikasi tidak saling menimpa. Tetapkan target freshness sinkronisasi dan volume UAT sebelum menyatakan performa memadai.
+10. **Deployment dan keamanan:** tentukan hosting/URL backend, domain frontend/API, ancestor embed aktual, ambang rate limit dan konfigurasi proxy. Redis URL diberikan lewat secret environment, bukan dokumen/chat publik.
+
+## 14. Urutan Delivery
+
+1. Sahkan keputusan Bagian 13 dan uji kompatibilitas header/key/relasi pada salinan data, bukan produksi.
+2. Bangun auth Store Express/Redis, otorisasi, validasi dan rate limit; master auth read-only.
+3. Baca kelompok artikel sumber AppSheet dan master form; bangun submit unik, status ganda Data, status awal Input dan rekonsiliasi.
+4. Bangun frontend Vite React/shadcn: login, daftar/detail, form dan hasil read-only; tanpa upload/report/edit.
+5. Deploy frontend Cloudflare dan backend pada hosting yang disetujui; konfigurasi secret, CSP/CORS, proxy dan embed Google Sites.
+6. Uji acceptance criteria MVP, OWASP baseline, isolasi toko, concurrency, kegagalan layanan, aksesibilitas dan AppSheet bersamaan sebelum rilis.
+
+## 15. Roadmap Setelah MVP
+
+Urutan usulan, bukan komitmen delivery atau izin mengubah schema:
+
+| Fase | Fitur | Prasyarat |
+|---|---|---|
+| Berikutnya 1 | Feedback Saya dan edit feedback | Kebijakan pemilik/PIC, akun legacy, metadata versi/audit persisten, konflik AppSheet; pertahankan `id`/`Created at` |
+| Berikutnya 2 | Dashboard Store/Admin dan monitoring progress | Mapping Admin, definisi agregasi kelompok/baris, freshness dan volume |
+| Berikutnya 3 | Report, filter Admin, ekspor CSV/Excel | Qty TP tidak terhitung ganda, formula injection ekspor, kontrol akses lintas toko |
+| Berikutnya 4 | Upload, preview dan validasi import aplikasi | Kontrak file/header, duplikat Key D, batch/carry-forward, sumber tambahan sesudah submit, batas Sheets dan hasil tulis ambigu |
+
+Pembagian satu feedback ke beberapa Sloc, approval, foto, notifikasi dan integrasi ERP tetap di luar scope; perlu kebutuhan dan desain terpisah. Keamanan, rate limit dan integritas tulis bukan fitur yang ditunda.
+
+**Definisi selesai MVP:** acceptance criteria MVP lulus, keputusan kompatibilitas disahkan, dan UAT login–feedback–status pada embed serta AppSheet selesai. Roadmap tidak menghalangi kelulusan MVP. Penyusunan PRD ini tidak menyatakan aplikasi sudah dibangun atau keamanan sudah terverifikasi.

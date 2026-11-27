@@ -1,0 +1,40 @@
+# Dependency dan hasil build
+node_modules/
+dist/
+dist-ssr/
+*.log
+*.tsbuildinfo
+
+# Environment/cache lokal Cloudflare; .dev.vars dapat berisi secret
+.wrangler/
+.dev.vars
+.dev.vars.*
+
+# Konfigurasi lokal mesin (termasuk .env.local)
+*.local
+
+# Environment lokal; hanya template tanpa secret boleh masuk Git
+.env
+.env.*
+!.env.example
+
+# Credential Google/service account dan private key, di seluruh folder
+credentials.json
+credentials-*.json
+credentials_*.json
+client_secret*.json
+service-account*.json
+service_account*.json
+serviceAccount*.json
+*-service-account.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Folder secret lokal
+credentials/
+secrets/
+.secrets/
