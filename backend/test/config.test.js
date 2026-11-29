@@ -5,7 +5,7 @@ import { makeEnv } from './helpers.js'
 
 test('config valid dan field kanonik', () => {
   const c = readConfig(makeEnv())
-  assert.equal(c.port, 3304)
+  assert.equal(c.port, 3305)
   assert.equal(c.trustProxy, false)
   assert.equal(c.sessionTtlSeconds, 28800)
   assert.deepEqual(c.sheetNames, { user: 'user', role: 'role', store: 'store' })
@@ -26,7 +26,7 @@ test('config mempertahankan nilai credential tanpa trim', () => {
 
 for (const patch of [
   { SESSION_TTL_SECONDS: '0' },
-  { PORT: '3304oops' },
+  { PORT: '3305oops' },
   { PORT: '65536' },
   { REDIS_NAMESPACE: 'portal:v1' },
   { CORS_ORIGINS: '*' },

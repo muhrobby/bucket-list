@@ -334,7 +334,7 @@ export function makeSessions() {
 }
 export function makeEnv() {
   return {
-    NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '3304',
+    NODE_ENV: 'test', HOST: '127.0.0.1', PORT: '3305',
     CORS_ORIGINS: 'http://localhost:5173', TRUST_PROXY: 'false',
     REDIS_URL: 'redis://127.0.0.1:6379', REDIS_NAMESPACE: 'bucket-list:test',
     GOOGLE_SERVICE_ACCOUNT_EMAIL: 'test@example.invalid',
@@ -368,7 +368,7 @@ import { readConfig } from '../src/config.js'
 import { makeEnv } from './helpers.js'
 test('config valid dan field kanonik', () => {
   const c = readConfig(makeEnv())
-  assert.equal(c.port, 3304)
+  assert.equal(c.port, 3305)
   assert.equal(c.trustProxy, false)
   assert.equal(c.sessionTtlSeconds, 28800)
   assert.deepEqual(c.allowedRoleIds, ['r-store'])
@@ -376,7 +376,7 @@ test('config valid dan field kanonik', () => {
 })
 for (const patch of [
   { STORE_ROLE_IDS: '' }, { SESSION_TTL_SECONDS: '0' },
-  { PORT: '3304oops' }, { REDIS_NAMESPACE: 'portal:v1' },
+  { PORT: '3305oops' }, { REDIS_NAMESPACE: 'portal:v1' },
   { CORS_ORIGINS: '*' }, { CORS_ORIGINS: 'null' },
   { TRUST_PROXY: 'true' }, { GOOGLE_USER_PASSWORD_HEADER: '' },
   { NODE_ENV: 'production', REDIS_URL: 'redis://127.0.0.1:6379' },

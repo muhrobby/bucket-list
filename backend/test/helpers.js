@@ -36,7 +36,7 @@ export function makeEnv() {
   return {
     NODE_ENV: 'test',
     HOST: '127.0.0.1',
-    PORT: '3304',
+    PORT: '3305',
     CORS_ORIGINS: 'http://localhost:5173',
     TRUST_PROXY: 'false',
     REDIS_URL: 'redis://127.0.0.1:6379',

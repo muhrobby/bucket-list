@@ -60,7 +60,8 @@ export function AppSidebar({
           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
             <StoreIcon className="size-4" aria-hidden="true" />
           </div>
-          <div className="flex min-w-0 flex-1 flex-col text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+           <div className="flex min-w-0 flex-1 flex-col text-left text-sm leading-tight group-data-[collapsible=icon]:hidden">
+            <span className="truncate font-semibold">Bucket List App</span>
             <span className="truncate font-semibold">
               {user?.storeName ?? "Toko"}
             </span>

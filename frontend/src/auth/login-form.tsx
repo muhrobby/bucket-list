@@ -71,9 +71,9 @@ export function LoginForm() {
   return (
     <Card className="w-full max-w-md">
       <CardHeader>
-        <CardTitle>Masuk Akun Toko</CardTitle>
+        <CardTitle>Bucket List App</CardTitle>
         <CardDescription>
-          Gunakan NIK dan password yang terdaftar untuk mengakses Bucket List.
+          Masuk dengan NIK dan password akun toko yang terdaftar.
         </CardDescription>
       </CardHeader>
       <CardContent>
