@@ -14,6 +14,8 @@
 
 ## Status
 
+- Header embed Google Sites (2026-11-29) **in_progress**: pemilik memberi frontend `https://bucket-list-815.pages.dev`, API `https://api-bucket-list.humalab.my.id` dan contoh allowlist Google. Tambah `frontend/public/_headers`: CSP API origin aktual, frame-ancestors self/sites.google.com/*.googleusercontent.com/*.gstatic.com, tanpa X-Frame-Options frontend, style unsafe-inline untuk theme provider/style UI existing, script self; HTML no-cache, aset hashed immutable. Panduan embed mencatat env runtime/build yang perlu diset operator; `.env` nyata tidak disentuh. Wildcard luas mengikuti contoh pemilik, bukan batas satu situs. Menunggu build/validasi; UAT published belum dijalankan. Tidak commit/push otomatis.
+
 - Redis internal Dokploy (2026-11-29) **kode completed; runtime VPS belum diuji**: error startup ditelusuri ke larangan `redis://` pada production; flag sebelumnya belum ada. Tambah opt-in strict `REDIS_ALLOW_INSECURE_INTERNAL=true` (default false; nilai lain ditolak) di `backend/src/config.js`, template dan regression test. Hanya untuk jaringan privat VPS yang sama tanpa port Redis publik; flag tidak memverifikasi topologi jaringan, operator wajib memastikan. Verifikasi TLS client tidak diubah. Regression test gagal sebelum perubahan; backend suite setelah perubahan lulus 162/162, `git diff --check` lulus. Langkah berikutnya commit/push bila diminta, isi env runtime Dokploy dengan Internal Connection URL dan flag true, rebuild/redeploy lalu cek koneksi. Tidak membaca secret, deploy, commit atau push otomatis.
 
 - Branding frontend & dokumentasi embed (2026-11-29) **branding completed; embed blocked konfigurasi/UAT**: judul tab/login/sidebar `Bucket List App`, bahasa HTML `id`, link favicon Vite dihapus, identitas toko dipertahankan. Panduan sumber resmi dan deployment di `docs/google-sites-embed.md`; tidak membuat `_headers` karena URL frontend/API/Google Sites dan ancestor aktual belum tersedia. Embed tetap pending konfigurasi dan UAT; tidak mengubah CORS/CSP/API atau `.env` nyata. MCP shadcn audit diperiksa; frontend lint, build TypeScript/Vite dan `git diff --check` lulus; warning chunk JS 597.71 kB (>500 kB) tetap. Belum diuji browser/embed. Langkah berikutnya: pemilik memberi URL deployment, verifikasi ancestor, konfigurasi header hosting dan UAT EMB/UX; tidak commit otomatis.
@@ -98,6 +100,8 @@ Relasi: `user.role_id = role.id`; `user.store = store.site`. `site` adalah ID/ko
 
 
 ## Validasi
+
+- Header embed Google Sites (2026-11-29): frontend build TypeScript/Vite lulus (warning chunk >500 kB tetap), `cmp frontend/public/_headers frontend/dist/_headers` lulus, `git diff --check` lulus. Header deployed dan browser Google Sites published belum diuji; konfigurasi file selesai, runtime/UAT pending.
 
 - Persiapan commit seluruh perubahan (2026-11-29): backend test 161/161, frontend auth 21/21, artikel 4/4, feedback 15/15, lint dan build lulus. Build memberi warning chunk JS 597.64 kB (>500 kB); bukan error build. UAT browser, staging Sheets/recovery/embed dan latency belum dijalankan. Pemeriksaan staged menemukan Markdown hard-break whitespace di `docs/UAT.md`, lalu dihapus sebelum commit.
 

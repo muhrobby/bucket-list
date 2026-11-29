@@ -2,7 +2,18 @@
 
 ## Status
 
-Branding frontend menggunakan **Bucket List App**. Fallback sessionStorage ke memory sudah tersedia ketika storage diblokir. Konfigurasi header hosting dan UAT embed **belum selesai**; URL frontend, API, dan Google Sites tujuan belum diberikan. Dokumen ini bukan bukti aplikasi sudah berjalan dalam iframe.
+Branding frontend menggunakan **Bucket List App**. Frontend: `https://bucket-list-815.pages.dev`; API: `https://api-bucket-list.humalab.my.id`. Header statis tersedia pada `frontend/public/_headers`, mengikuti allowlist Google yang diberikan pemilik: `sites.google.com`, `*.googleusercontent.com`, dan `*.gstatic.com`. Allowlist ini luas, bukan pembatasan ke satu Google Sites. URL Google Sites published dan UAT embed belum tersedia. Dokumen ini bukan bukti aplikasi sudah berjalan dalam iframe.
+
+Environment deployment:
+
+```dotenv
+# Cloudflare Pages build environment; rebuild setelah perubahan.
+VITE_API_BASE_URL=https://api-bucket-list.humalab.my.id/api/v1
+# Dokploy backend runtime; redeploy setelah perubahan.
+CORS_ORIGINS=https://bucket-list-815.pages.dev
+```
+
+`style-src` mengizinkan `'unsafe-inline'` karena theme provider menyisipkan style dinamis dan komponen memakai style inline. `script-src` tetap `'self'`, tanpa inline script/eval. HTML memakai `no-cache`; aset hashed `/assets/*` memakai cache immutable. Header ini tidak mengubah kebijakan cache API privat.
 
 ## Deployment dan konfigurasi
 
@@ -13,7 +24,7 @@ Branding frontend menggunakan **Bucket List App**. Fallback sessionStorage ke me
 5. Setelah origin disahkan, buat `frontend/public/_headers` untuk respons statis Cloudflare Pages. CSP harus membatasi resource dan `connect-src` ke API yang benar serta `frame-ancestors` ke seluruh ancestor approved. `frame-ancestors` tidak bekerja lewat `<meta>` dan memeriksa setiap ancestor, bukan hanya parent langsung. Uji policy dengan build nyata sebelum enforce.
 6. Pastikan respons **frontend** tidak memiliki `X-Frame-Options: DENY`/`SAMEORIGIN` yang menghalangi embed. Periksa header aktual setelah CDN/proxy; jangan menonaktifkan CSP secara keseluruhan. `X-Frame-Options: DENY` pada **API** tetap boleh karena API tidak di-frame.
 
-Tidak ada `_headers` dengan origin placeholder/wildcard dalam repository. Konfigurasi final menunggu origin nyata. Allowlist `sites.google.com` tidak membatasi izin ke satu halaman tertentu pada origin bersama; autentikasi dan otorisasi toko tetap wajib.
+`_headers` sudah memakai API nyata dan wildcard Google sesuai contoh pemilik. Verifikasi seluruh ancestor aktual saat UAT; jangan menambah wildcard lain tanpa persetujuan. Allowlist `sites.google.com` tidak membatasi izin ke satu halaman tertentu pada origin bersama; autentikasi dan otorisasi toko tetap wajib.
 
 ## Menambahkan ke Google Sites
 
