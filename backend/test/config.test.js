@@ -70,6 +70,25 @@ test('TRUST_PROXY menerima daftar proxy address/subnet', () => {
   assert.deepEqual(c.trustProxy, ['127.0.0.1', '10.0.0.0/8'])
 })
 
+test('production Redis plaintext memerlukan opt-in internal eksplisit', () => {
+  const env = {
+    ...makeEnv(),
+    NODE_ENV: 'production',
+    CORS_ORIGINS: 'https://bucket-list.example.invalid',
+    REDIS_URL: 'redis://internal-redis:6379',
+  }
+  for (const flag of [undefined, 'false']) {
+    assert.throws(() => readConfig({ ...env, REDIS_ALLOW_INSECURE_INTERNAL: flag }), /REDIS_URL/)
+  }
+  assert.equal(readConfig({ ...env, REDIS_ALLOW_INSECURE_INTERNAL: 'true' }).redisUrl, env.REDIS_URL)
+  for (const flag of ['', 'TRUE', '1', 'yes']) {
+    assert.throws(() => readConfig({ ...env, REDIS_ALLOW_INSECURE_INTERNAL: flag }), /REDIS_ALLOW_INSECURE_INTERNAL/)
+  }
+  for (const url of ['https://internal-redis', 'invalid-url', 'redis://']) {
+    assert.throws(() => readConfig({ ...env, REDIS_URL: url, REDIS_ALLOW_INSECURE_INTERNAL: 'true' }), /REDIS_URL/)
+  }
+})
+
 test('error tidak membocorkan secret', () => {
   assert.throws(
     () => readConfig({ ...makeEnv(), REDIS_URL: 'secret-marker' }),

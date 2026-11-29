@@ -77,6 +77,10 @@ function readTrustProxy(env) {
 }
 
 function readRedisUrl(env, nodeEnv) {
+  const internalFlag = env.REDIS_ALLOW_INSECURE_INTERNAL ?? 'false'
+  if (internalFlag !== 'true' && internalFlag !== 'false') {
+    throw invalid('REDIS_ALLOW_INSECURE_INTERNAL')
+  }
   const redisUrl = readText(env, 'REDIS_URL')
   let url
   try {
@@ -86,7 +90,9 @@ function readRedisUrl(env, nodeEnv) {
   }
   if (url.protocol !== 'redis:' && url.protocol !== 'rediss:') throw invalid('REDIS_URL')
   if (!url.hostname) throw invalid('REDIS_URL')
-  if (nodeEnv === 'production' && url.protocol !== 'rediss:') throw invalid('REDIS_URL')
+  if (nodeEnv === 'production' && url.protocol !== 'rediss:' && internalFlag !== 'true') {
+    throw invalid('REDIS_URL')
+  }
   return redisUrl
 }
 
