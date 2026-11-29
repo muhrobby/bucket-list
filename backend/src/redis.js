@@ -10,6 +10,13 @@ const LIMITER_SCRIPT = [
   "return {count, redis.call('PTTL', KEYS[1])}",
 ].join('\n')
 
+const WRITER_RELEASE_SCRIPT = [
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then",
+  "  return redis.call('DEL', KEYS[1])",
+  'end',
+  'return 0',
+].join('\n')
+
 function sha256Hex(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex')
 }
@@ -67,6 +74,14 @@ export function createRedisServices({ client, namespace, now = Date.now }) {
 
   function limitKey(bucket, key) {
     return `${namespace}:limit:${bucket}:${sha256Hex(key)}`
+  }
+
+  function writerKey() {
+    return `${namespace}:feedback-writer`
+  }
+
+  function cacheKey(name) {
+    return `${namespace}:cache:${name}`
   }
 
   const sessions = {
@@ -173,5 +188,91 @@ export function createRedisServices({ client, namespace, now = Date.now }) {
     },
   }
 
-  return { sessions, limiter }
+  // ponytail: global gate serializes low-volume Sheets writes; replace only with approved durable writer queue and fencing.
+  const writers = {
+    async acquire(operationId) {
+      if (typeof operationId !== 'string' || operationId.trim() === '') {
+        throw serviceUnavailable()
+      }
+
+      let result
+      try {
+        result = await client.set(writerKey(), operationId, { condition: 'NX' })
+      } catch {
+        throw serviceUnavailable()
+      }
+
+      if (result === 'OK') return true
+      if (result === null) return false
+      throw serviceUnavailable()
+    },
+
+    async release(operationId) {
+      if (typeof operationId !== 'string' || operationId.trim() === '') {
+        throw serviceUnavailable()
+      }
+
+      let reply
+      try {
+        reply = await client.eval(WRITER_RELEASE_SCRIPT, {
+          keys: [writerKey()],
+          arguments: [operationId],
+        })
+      } catch {
+        throw serviceUnavailable()
+      }
+
+      const deleted = Number(reply)
+      if (deleted === 1) return true
+      if (deleted === 0) return false
+      throw serviceUnavailable()
+    },
+  }
+
+  const cache = {
+    async get(name) {
+      if (typeof name !== 'string' || name === '') return null
+
+      let raw
+      try {
+        raw = await client.get(cacheKey(name))
+      } catch {
+        return null
+      }
+
+      if (typeof raw !== 'string') return null
+
+      try {
+        return JSON.parse(raw)
+      } catch {
+        return null
+      }
+    },
+
+    async set(name, value, ttlSeconds) {
+      if (typeof name !== 'string' || name === '' || !isPositiveInt(ttlSeconds)) {
+        return
+      }
+
+      try {
+        await client.set(cacheKey(name), JSON.stringify(value), {
+          expiration: { type: 'EX', value: ttlSeconds },
+        })
+      } catch {
+        // Cache write failure is non-fatal; next read falls back to source.
+      }
+    },
+
+    async delete(name) {
+      if (typeof name !== 'string' || name === '') return
+
+      try {
+        await client.del(cacheKey(name))
+      } catch {
+        // Cache invalidation failure is non-fatal; short TTL bounds staleness.
+      }
+    },
+  }
+
+  return { sessions, limiter, writers, cache }
 }

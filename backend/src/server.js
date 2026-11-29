@@ -4,12 +4,20 @@ import { createApp } from './app.js'
 import { createArticleService } from './articles.js'
 import { createAuth } from './auth.js'
 import { createBucketLoader } from './bucket-source.js'
+import { createCachedLoader } from './cache.js'
 import { readConfig } from './config.js'
+import { createFeedbackOptionsLoader } from './feedback-options.js'
+import { createFeedbackWriter } from './feedback-writer.js'
+import { createFeedbackService } from './feedback.js'
 import { createMasterLoader } from './master.js'
 import { createRedisClient, createRedisServices } from './redis.js'
 
 const SHUTDOWN_TIMEOUT_MS = 10_000
+const MASTER_CACHE_TTL_SECONDS = 60
+const BUCKET_CACHE_TTL_SECONDS = 30
+const FEEDBACK_OPTIONS_CACHE_TTL_SECONDS = 300
 const SHEETS_READONLY_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly'
+const SHEETS_WRITE_SCOPE = 'https://www.googleapis.com/auth/spreadsheets'
 
 async function start() {
   const config = readConfig(process.env)
@@ -36,18 +44,69 @@ async function start() {
     process.exit(1)
   }
 
-  const googleAuth = new google.auth.JWT({
+  const privateKey = config.googlePrivateKey.replace(/\\n/g, '\n')
+  const authGoogleAuth = new google.auth.JWT({
     email: config.googleEmail,
-    key: config.googlePrivateKey.replace(/\\n/g, '\n'),
+    key: privateKey,
     scopes: [SHEETS_READONLY_SCOPE],
   })
-  const sheets = google.sheets({ version: 'v4', auth: googleAuth })
-  const loadMaster = createMasterLoader({ sheets, config })
-  const loadBucketSource = createBucketLoader({ sheets, config })
-  const articles = createArticleService({ loadBucketSource })
-  const { sessions, limiter } = createRedisServices({
+  const authSheets = google.sheets({ version: 'v4', auth: authGoogleAuth })
+
+  const bucketGoogleAuth = new google.auth.JWT({
+    email: config.googleEmail,
+    key: privateKey,
+    scopes: [SHEETS_WRITE_SCOPE],
+  })
+  const bucketSheets = google.sheets({ version: 'v4', auth: bucketGoogleAuth })
+
+  const { sessions, limiter, writers, cache } = createRedisServices({
     client: redisClient,
     namespace: config.namespace,
+  })
+  const loadFreshMaster = createMasterLoader({ sheets: authSheets, config })
+  const loadMaster = createCachedLoader({
+    cache,
+    key: 'master',
+    ttlSeconds: MASTER_CACHE_TTL_SECONDS,
+    load: loadFreshMaster,
+    serialize: master => ({
+      accounts: master.accounts,
+      roleIds: [...master.roleIds],
+      stores: [...master.stores.entries()],
+    }),
+    deserialize: raw => ({
+      accounts: raw.accounts,
+      roleIds: new Set(raw.roleIds),
+      stores: new Map(raw.stores),
+    }),
+  })
+  const loadFreshBucketSource = createBucketLoader({ sheets: bucketSheets, config })
+  const loadBucketSource = createCachedLoader({
+    cache,
+    key: 'bucket-source',
+    ttlSeconds: BUCKET_CACHE_TTL_SECONDS,
+    load: loadFreshBucketSource,
+  })
+  const loadFreshFeedbackOptions = createFeedbackOptionsLoader({ sheets: bucketSheets, config })
+  const loadFeedbackOptions = createCachedLoader({
+    cache,
+    key: 'feedback-options',
+    ttlSeconds: FEEDBACK_OPTIONS_CACHE_TTL_SECONDS,
+    load: loadFreshFeedbackOptions,
+  })
+  const articles = createArticleService({ loadBucketSource })
+  const feedbackWriter = createFeedbackWriter({
+    sheets: bucketSheets,
+    writers,
+    config,
+  })
+  const feedback = createFeedbackService({
+    loadBucketSource,
+    loadFreshBucketSource,
+    loadFeedbackOptions,
+    loadFreshFeedbackOptions,
+    invalidateBucketCache: () => cache.delete('bucket-source'),
+    writer: feedbackWriter,
   })
   const auth = createAuth({
     loadMaster,
@@ -56,7 +115,7 @@ async function start() {
     nikMaxLength: config.nikMaxLength,
     passwordMaxLength: config.passwordMaxLength,
   })
-  const app = createApp({ config, auth, limiter, articles })
+  const app = createApp({ config, auth, limiter, articles, feedback })
 
   const server = app.listen(config.port, config.host)
   try {

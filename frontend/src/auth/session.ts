@@ -20,6 +20,7 @@ export type SessionClient = {
   logout(): Promise<void>
   clear(): void
   get(path: string, signal?: AbortSignal): Promise<unknown>
+  post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown>
 }
 
 export class SessionError extends Error {
@@ -395,10 +396,12 @@ export function createSessionClient(options: {
     throw await toSessionError(response)
   }
 
-  async function get(path: string, signal?: AbortSignal): Promise<unknown> {
-    if (!/^\/articles(?:\?|\/|$)/.test(path) || path.includes("#")) {
-      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
-    }
+  async function authorizedRequest(
+    path: string,
+    init: { method: "GET" | "POST"; body?: string },
+    messages: { timeout: string; network?: string; invalidJson: string },
+    signal?: AbortSignal
+  ): Promise<unknown> {
     const token = readToken()
     if (!token) {
       throw new SessionError("SESSION_INVALID", 401, "Sesi tidak valid.")
@@ -412,14 +415,22 @@ export function createSessionClient(options: {
     const abort = () => controller.abort()
     signal?.addEventListener("abort", abort, { once: true })
 
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+    }
+    if (init.method === "POST") {
+      headers["Content-Type"] = "application/json"
+    }
+
     try {
       let response: Response
       try {
         response = await runRequest(
           path,
           {
-            method: "GET",
-            headers: { Authorization: `Bearer ${token}` },
+            method: init.method,
+            headers,
+            ...(init.body !== undefined ? { body: init.body } : {}),
           },
           controller
         )
@@ -428,7 +439,14 @@ export function createSessionClient(options: {
           throw createAbortError()
         }
         if (controller.signal.aborted) {
-          throw new SessionError("TIMEOUT", 0, "Permintaan artikel melewati batas waktu.")
+          throw new SessionError("TIMEOUT", 0, messages.timeout)
+        }
+        if (
+          messages.network &&
+          error instanceof SessionError &&
+          error.code === "NETWORK_ERROR"
+        ) {
+          throw new SessionError("NETWORK_ERROR", 0, messages.network)
         }
         throw error
       }
@@ -451,7 +469,7 @@ export function createSessionClient(options: {
         if (signal?.aborted || myGeneration !== generation) {
           throw createAbortError()
         }
-        throw new SessionError("INVALID_RESPONSE", 502, "Respons artikel tidak valid.")
+        throw new SessionError("INVALID_RESPONSE", 502, messages.invalidJson)
       }
 
       if (signal?.aborted || myGeneration !== generation) {
@@ -463,5 +481,55 @@ export function createSessionClient(options: {
     }
   }
 
-  return { login, restore, logout, clear, get }
+  async function get(path: string, signal?: AbortSignal): Promise<unknown> {
+    const allowed =
+      path === "/feedback-options" ||
+      (/^\/articles(?:\?|\/|$)/.test(path) && !path.includes("#"))
+    if (!allowed) {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    return authorizedRequest(
+      path,
+      { method: "GET" },
+      {
+        timeout: "Permintaan artikel melewati batas waktu.",
+        invalidJson: "Respons artikel tidak valid.",
+      },
+      signal
+    )
+  }
+
+  async function post(
+    path: string,
+    body: unknown,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    if (!/^\/articles\/[^/?#]+\/feedback$/.test(path)) {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    let serialized: string
+    try {
+      const encoded = JSON.stringify(body)
+      if (typeof encoded !== "string") {
+        throw new Error("not-json")
+      }
+      serialized = encoded
+    } catch {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    return authorizedRequest(
+      path,
+      { method: "POST", body: serialized },
+      {
+        timeout:
+          "Hasil simpan belum terkonfirmasi karena koneksi melewati batas waktu. Periksa hasil sebelum mencoba lagi.",
+        network:
+          "Hasil simpan belum terkonfirmasi karena gangguan jaringan. Periksa hasil sebelum mencoba lagi.",
+        invalidJson: "Respons simpan feedback tidak valid.",
+      },
+      signal
+    )
+  }
+
+  return { login, restore, logout, clear, get, post }
 }

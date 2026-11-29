@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { fault } from './errors.js'
 
 const DATA_HEADERS = [
@@ -136,6 +137,7 @@ export function parseBucketSource(raw) {
     if (cells === null) continue
 
     const row = {
+      rowIndex0: i,
       id: requireNonBlank(cells[0], 'data', 'ID', rowNumber),
       incompleteDate: requireNonBlank(cells[1], 'data', 'Incomplete Date', rowNumber),
       invoiceDate: requireNonBlank(cells[2], 'data', 'Invoice Date', rowNumber),
@@ -196,6 +198,16 @@ export function parseBucketSource(raw) {
       workStatus: cells[3],
       storeCode: requireNonBlank(cells[4], 'input', 'Store', rowNumber),
       sku: requireNonBlank(cells[6], 'input', 'SKU', rowNumber),
+      tpSloc: cells[10],
+      qtyTp: cells[11],
+      articleDocument: cells[12],
+      reasonNotTp: cells[13],
+      receipt: cells[14],
+      previousDestination: cells[15],
+      previousDocument: cells[16],
+      detailReason: cells[17],
+      pic: cells[18],
+      createdAt: cells[19],
     }
 
     if (!validBatch(feedback.batch)) {
@@ -214,6 +226,34 @@ export function parseBucketSource(raw) {
   }
 
   return { rows, feedbacks }
+}
+
+function compareId(a, b) {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+}
+
+export function sourceVersion(rows) {
+  const tuples = [...rows]
+    .sort(compareId)
+    .map(row => [
+      row.id,
+      row.sourceKey,
+      row.groupId,
+      row.storeCode,
+      row.sku,
+      row.skuName,
+      row.storeName,
+      row.batch,
+      row.invoiceNo,
+      row.invoiceDate,
+      row.incompleteDate,
+      row.channel,
+      row.reason,
+      row.qtyIncomplete,
+      row.sourceStatus,
+      row.downloadStatus,
+    ])
+  return createHash('sha256').update(JSON.stringify(tuples), 'utf8').digest('hex')
 }
 
 function rangeFor(sheetName) {

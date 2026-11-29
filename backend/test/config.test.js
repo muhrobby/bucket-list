@@ -13,6 +13,8 @@ test('config valid dan field kanonik', () => {
     loginIp: { limit: 100, windowSeconds: 900 },
     loginIdentityIp: { limit: 10, windowSeconds: 900 },
     readAccount: { limit: 120, windowSeconds: 60 },
+    submitAccount: { limit: 5, windowSeconds: 60 },
+    submitGroup: { limit: 2, windowSeconds: 60 },
     apiIp: { limit: 300, windowSeconds: 60 },
   })
 })
@@ -40,6 +42,9 @@ for (const patch of [
   { GOOGLE_AUTH_SPREADSHEET_ID: '' },
   { JSON_BODY_LIMIT_BYTES: '-1' },
   { UPSTREAM_TIMEOUT_MS: '1.5' },
+  { SUBMIT_RATE_LIMIT_WINDOW_SECONDS: '0' },
+  { SUBMIT_RATE_LIMIT_ACCOUNT_MAX: '' },
+  { SUBMIT_RATE_LIMIT_GROUP_MAX: '-2' },
   { NODE_ENV: 'staging' },
   { NODE_ENV: 'production', REDIS_URL: 'redis://127.0.0.1:6379' },
   { NODE_ENV: 'production', CORS_ORIGINS: 'http://localhost:5173', REDIS_URL: 'rediss://redis.example.invalid:6380' },
@@ -78,12 +83,18 @@ test('konfigurasi bucket eksplisit tanpa fallback auth', () => {
   assert.deepEqual(config.bucketSheetNames, {
     data: 'Bucket List Data',
     input: 'Bucket List Input',
+    tp: 'Bucket List Hasil TP',
+    reason: 'Bucket List Reason Tidak di TP',
+    audit: 'Bucket List Mutation Audit',
   })
   assert.equal(config.businessTimezone, 'Asia/Jakarta')
   for (const field of [
     'GOOGLE_BUCKETLIST_SPREADSHEET_ID',
     'GOOGLE_BUCKET_DATA_SHEET_NAME',
     'GOOGLE_BUCKET_INPUT_SHEET_NAME',
+    'GOOGLE_BUCKET_TP_SHEET_NAME',
+    'GOOGLE_BUCKET_REASON_SHEET_NAME',
+    'GOOGLE_BUCKET_AUDIT_SHEET_NAME',
     'BUSINESS_TIMEZONE',
   ]) {
     assert.throws(() => readConfig({ ...makeEnv(), [field]: '' }))
@@ -92,5 +103,21 @@ test('konfigurasi bucket eksplisit tanpa fallback auth', () => {
   assert.throws(() => readConfig({
     ...makeEnv(),
     GOOGLE_BUCKET_INPUT_SHEET_NAME: 'Bucket List Data',
+  }))
+  assert.throws(() => readConfig({
+    ...makeEnv(),
+    GOOGLE_BUCKET_TP_SHEET_NAME: 'Bucket List Input',
+  }))
+  assert.throws(() => readConfig({
+    ...makeEnv(),
+    GOOGLE_BUCKET_REASON_SHEET_NAME: 'Bucket List Hasil TP',
+  }))
+  assert.throws(() => readConfig({
+    ...makeEnv(),
+    GOOGLE_BUCKET_AUDIT_SHEET_NAME: 'Bucket List Data',
+  }))
+  assert.throws(() => readConfig({
+    ...makeEnv(),
+    GOOGLE_BUCKET_AUDIT_SHEET_NAME: 'Bucket List Reason Tidak di TP',
   }))
 })

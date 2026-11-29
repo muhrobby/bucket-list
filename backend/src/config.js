@@ -125,9 +125,14 @@ export function readConfig(env) {
   const bucketSheetNames = {
     data: readText(env, 'GOOGLE_BUCKET_DATA_SHEET_NAME'),
     input: readText(env, 'GOOGLE_BUCKET_INPUT_SHEET_NAME'),
+    tp: readText(env, 'GOOGLE_BUCKET_TP_SHEET_NAME'),
+    reason: readText(env, 'GOOGLE_BUCKET_REASON_SHEET_NAME'),
+    audit: readText(env, 'GOOGLE_BUCKET_AUDIT_SHEET_NAME'),
   }
-  if (bucketSheetNames.data === bucketSheetNames.input) {
-    throw invalid('GOOGLE_BUCKET_DATA_SHEET_NAME,GOOGLE_BUCKET_INPUT_SHEET_NAME')
+  if (new Set(Object.values(bucketSheetNames)).size !== 5) {
+    throw invalid(
+      'GOOGLE_BUCKET_DATA_SHEET_NAME,GOOGLE_BUCKET_INPUT_SHEET_NAME,GOOGLE_BUCKET_TP_SHEET_NAME,GOOGLE_BUCKET_REASON_SHEET_NAME,GOOGLE_BUCKET_AUDIT_SHEET_NAME',
+    )
   }
 
   const businessTimezone = readTrimmedText(env, 'BUSINESS_TIMEZONE')
@@ -175,6 +180,14 @@ export function readConfig(env) {
       readAccount: {
         limit: readInteger(env, 'READ_RATE_LIMIT_ACCOUNT_MAX'),
         windowSeconds: readInteger(env, 'READ_RATE_LIMIT_WINDOW_SECONDS'),
+      },
+      submitAccount: {
+        limit: readInteger(env, 'SUBMIT_RATE_LIMIT_ACCOUNT_MAX'),
+        windowSeconds: readInteger(env, 'SUBMIT_RATE_LIMIT_WINDOW_SECONDS'),
+      },
+      submitGroup: {
+        limit: readInteger(env, 'SUBMIT_RATE_LIMIT_GROUP_MAX'),
+        windowSeconds: readInteger(env, 'SUBMIT_RATE_LIMIT_WINDOW_SECONDS'),
       },
       apiIp: {
         limit: readInteger(env, 'API_RATE_LIMIT_IP_MAX'),

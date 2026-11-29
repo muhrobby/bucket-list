@@ -1,3 +1,4 @@
+import { sourceVersion } from './bucket-source.js'
 import { fault } from './errors.js'
 import { assertStoreScope } from './guards.js'
 
@@ -80,7 +81,14 @@ function resolveStatus(rows, feedback) {
   return 'REVIEW'
 }
 
-function requirePrincipalStoreCode(principal) {
+export function validateArticleId(id) {
+  if (typeof id !== 'string' || id.trim() === '' || id.length > 256) {
+    throw fault('INVALID_REQUEST')
+  }
+  return id
+}
+
+export function requirePrincipalStoreCode(principal) {
   if (!principal || typeof principal.storeCode !== 'string' || principal.storeCode === '') {
     throw fault('NOT_FOUND')
   }
@@ -98,7 +106,7 @@ function mergeOptionalName(current, candidate) {
   return current
 }
 
-function buildStoreGroups(snapshot, storeCode) {
+export function buildStoreGroups(snapshot, storeCode) {
   const feedbackById = new Map()
   for (const feedback of snapshot.feedbacks) {
     if (feedbackById.has(feedback.id)) {
@@ -168,6 +176,7 @@ function buildStoreGroups(snapshot, storeCode) {
     const entry = {
       summary,
       rows,
+      feedback,
       sortBatch: batchSortKey(first.batch),
     }
 
@@ -227,9 +236,7 @@ export function createArticleService({ loadBucketSource }) {
     },
 
     async detail(principal, id) {
-      if (typeof id !== 'string' || id.trim() === '' || id.length > 256) {
-        throw fault('INVALID_REQUEST')
-      }
+      validateArticleId(id)
       const storeCode = requirePrincipalStoreCode(principal)
       const snapshot = await loadBucketSource()
       const { groupsById } = buildStoreGroups(snapshot, storeCode)
@@ -254,6 +261,7 @@ export function createArticleService({ loadBucketSource }) {
       return {
         article: entry.summary,
         lines,
+        sourceVersion: sourceVersion(entry.rows),
         fetchedAt: snapshot.fetchedAt,
         businessTimezone: snapshot.businessTimezone,
       }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseBucketSource, createBucketLoader } from '../src/bucket-source.js'
+import { parseBucketSource, createBucketLoader, sourceVersion } from '../src/bucket-source.js'
 import { readConfig } from '../src/config.js'
 import { makeEnv } from './helpers.js'
 import { DATA_HEADERS, INPUT_HEADERS, dataRow, inputRow, rawSource } from './bucket-fixtures.js'
@@ -320,4 +320,106 @@ test('parser mengabaikan baris kosong, menormalisasi trailing empty Status Downl
     () => parseBucketSource({ dataRows: [DATA_HEADERS, ['   ']], inputRows: [INPUT_HEADERS] }),
     { code: 'SERVICE_UNAVAILABLE' },
   )
+})
+
+test('parser mempertahankan seluruh field feedback legacy termasuk field TP pada Tidak di TP dan rowIndex0 fisik', () => {
+  const raw = {
+    dataRows: [
+      DATA_HEADERS,
+      [],
+      dataRow(),
+      dataRow({ ID: 'd2', 'Key D': 'event-2' }),
+    ],
+    inputRows: [
+      INPUT_HEADERS,
+      inputRow({
+        'TP Sloc': 'Tidak di TP',
+        'Qty TP': '5',
+        'No. Article Document': '000012',
+        'Reason Tidak di TP': 'Sudah terjual',
+        'Input nomor receipt dari barang/invoice yang tidak di TP karena sudah terjual': '000007',
+        'Sudah di TP Sebelumnya kemana?': '1001 Legacy',
+        'Silahkan input nomor Article Dokumen TP': '000099',
+        'Detail Reason': 'Catatan legacy',
+        Pic: '00123',
+        'Created at': '11/28/2026 9:00:00',
+      }),
+    ],
+  }
+
+  const parsed = parseBucketSource(raw)
+  assert.equal(parsed.rows[0].rowIndex0, 2)
+  assert.equal(parsed.rows[1].rowIndex0, 3)
+  assert.deepEqual(parsed.feedbacks[0], {
+    id: 'A492:0010452528:23-11-2026',
+    batch: 'Batch : 23-11-2026',
+    workStatus: 'Not Done',
+    storeCode: 'A492',
+    sku: '0010452528',
+    tpSloc: 'Tidak di TP',
+    qtyTp: '5',
+    articleDocument: '000012',
+    reasonNotTp: 'Sudah terjual',
+    receipt: '000007',
+    previousDestination: '1001 Legacy',
+    previousDocument: '000099',
+    detailReason: 'Catatan legacy',
+    pic: '00123',
+    createdAt: '11/28/2026 9:00:00',
+  })
+})
+
+test('sourceVersion berubah saat data sumber berubah dan tetap stabil saat urutan fisik ditukar', () => {
+  const baseRaw = rawSource()
+  const baseParsed = parseBucketSource(baseRaw)
+  const baseGroup = baseParsed.rows.filter(row => row.storeCode === 'A492')
+  const baseVersion = sourceVersion(baseGroup)
+
+  assert.match(baseVersion, /^[a-f0-9]{64}$/)
+  assert.deepEqual(baseGroup.map(row => row.rowIndex0), [1, 2])
+
+  // Tukar urutan fisik saja -> version sama, rowIndex0 berubah
+  const swappedRaw = {
+    dataRows: [
+      DATA_HEADERS,
+      baseRaw.dataRows[2],
+      baseRaw.dataRows[1],
+      baseRaw.dataRows[3],
+    ],
+    inputRows: [INPUT_HEADERS],
+  }
+  const swappedGroup = parseBucketSource(swappedRaw).rows.filter(row => row.storeCode === 'A492')
+  assert.equal(sourceVersion(swappedGroup), baseVersion)
+  assert.deepEqual(
+    swappedGroup.map(row => [row.id, row.rowIndex0]),
+    [['d2', 1], ['d1', 2]],
+  )
+
+  // Mutasi field sumber kelompok A mengubah version
+  const mutations = [
+    { 'QTY Incomplete': '9.25' },
+    { Reason: 'Alasan berbeda' },
+    { 'Invoice No': '00009' },
+    { 'Key D': 'event-1-changed' },
+    { Status: 'Done' },
+    { 'Status Download': 'NO' },
+  ]
+  for (const override of mutations) {
+    const mutated = rawSource()
+    mutated.dataRows[1] = dataRow(override)
+    const group = parseBucketSource(mutated).rows.filter(row => row.storeCode === 'A492')
+    assert.notEqual(sourceVersion(group), baseVersion, `expected version change for ${JSON.stringify(override)}`)
+  }
+
+  // Tambah ID baru ke kelompok A -> version berubah
+  const added = rawSource()
+  added.dataRows.push(dataRow({ ID: 'd4', 'Key D': 'event-4' }))
+  const addedGroup = parseBucketSource(added).rows.filter(row => row.storeCode === 'A492')
+  assert.notEqual(sourceVersion(addedGroup), baseVersion)
+
+  // Hapus satu ID dari kelompok A -> version berubah
+  const removed = rawSource()
+  removed.dataRows.splice(2, 1)
+  const removedGroup = parseBucketSource(removed).rows.filter(row => row.storeCode === 'A492')
+  assert.notEqual(sourceVersion(removedGroup), baseVersion)
 })

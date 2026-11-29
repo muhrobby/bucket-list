@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseBucketSource } from '../src/bucket-source.js'
+import { parseBucketSource, sourceVersion } from '../src/bucket-source.js'
 import { createArticleService, parseArticleQuery, sumDecimals } from '../src/articles.js'
 import { DATA_HEADERS, INPUT_HEADERS, dataRow, inputRow, rawSource } from './bucket-fixtures.js'
 
@@ -430,4 +430,77 @@ test('principal tanpa storeCode ditolak 404 dan detail id invalid ditolak 400', 
     { code: 'INVALID_REQUEST', status: 400 },
   )
   assert.equal(loadCalls, 0)
+})
+
+test('detail mengembalikan sourceVersion deterministik tanpa membocorkan rowIndex0, feedback lengkap, atau uang', async () => {
+  const principal = { storeCode: 'A492' }
+  const groupId = 'A492:0010452528:23-11-2026'
+
+  async function detailFor(raw, fetchedAt = '2026-11-27T00:00:00.000Z') {
+    const snapshot = {
+      ...parseBucketSource(raw),
+      fetchedAt,
+      businessTimezone: 'Asia/Jakarta',
+    }
+    const service = createArticleService({ loadBucketSource: async () => snapshot })
+    return service.detail(principal, groupId)
+  }
+
+  const baseRaw = rawSource()
+  baseRaw.inputRows.push(inputRow({
+    'TP Sloc': 'Tidak di TP',
+    'Reason Tidak di TP': 'Sudah terjual',
+    'Input nomor receipt dari barang/invoice yang tidak di TP karena sudah terjual': '000007',
+    Pic: '00123',
+  }))
+
+  const baseDetail = await detailFor(baseRaw, '2026-11-27T00:00:00.000Z')
+  assert.deepEqual(Object.keys(baseDetail).sort(), [
+    'article',
+    'businessTimezone',
+    'fetchedAt',
+    'lines',
+    'sourceVersion',
+  ])
+  assert.match(baseDetail.sourceVersion, /^[a-f0-9]{64}$/)
+  assert.equal(
+    baseDetail.sourceVersion,
+    sourceVersion(parseBucketSource(baseRaw).rows.filter(row => row.storeCode === 'A492')),
+  )
+  assert.equal(Object.hasOwn(baseDetail, 'feedback'), false)
+  assert.equal(Object.hasOwn(baseDetail.article, 'totalUnrealizedSales'), false)
+  for (const line of baseDetail.lines) {
+    assert.equal(Object.hasOwn(line, 'rowIndex0'), false)
+    assert.equal(Object.hasOwn(line, 'unrealizedSales'), false)
+  }
+
+  // Ubah store lain dan fetchedAt -> sourceVersion kelompok A tetap
+  const otherStoreChanged = rawSource()
+  otherStoreChanged.dataRows[3] = dataRow({
+    ID: 'd3',
+    'Key D': 'event-3',
+    'Store Code': 'B001',
+    'Store Name': 'Toko B Baru',
+    'QTY Incomplete': '99',
+    'Key Unique': 'B001:0010452528:23-11-2026',
+  })
+  const otherDetail = await detailFor(otherStoreChanged, '2026-11-28T12:34:56.000Z')
+  assert.equal(otherDetail.sourceVersion, baseDetail.sourceVersion)
+
+  // Tukar urutan fisik baris A -> sourceVersion tetap
+  const swapped = rawSource()
+  swapped.dataRows = [
+    DATA_HEADERS,
+    swapped.dataRows[2],
+    swapped.dataRows[1],
+    swapped.dataRows[3],
+  ]
+  const swappedDetail = await detailFor(swapped)
+  assert.equal(swappedDetail.sourceVersion, baseDetail.sourceVersion)
+
+  // Ubah isi sumber A -> sourceVersion berubah
+  const qtyChanged = rawSource()
+  qtyChanged.dataRows[1] = dataRow({ 'QTY Incomplete': '4.5' })
+  const qtyChangedDetail = await detailFor(qtyChanged)
+  assert.notEqual(qtyChangedDetail.sourceVersion, baseDetail.sourceVersion)
 })

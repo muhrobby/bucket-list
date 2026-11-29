@@ -46,6 +46,7 @@ export type ArticleListResponse = {
 export type ArticleDetailResponse = {
   article: ArticleSummary
   lines: ArticleLine[]
+  sourceVersion: string
   fetchedAt: string
   businessTimezone: string
 }
@@ -58,6 +59,7 @@ export const ARTICLE_STATUS_LABELS: Record<ArticleStatus, string> = {
 
 const DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/
 const POSITIVE_DIGIT_PATTERN = /[1-9]/
+const SOURCE_VERSION_PATTERN = /^[a-f0-9]{64}$/
 const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -250,10 +252,12 @@ export function parseArticleDetail(value: unknown): ArticleDetailResponse {
     throw invalidResponse()
   }
 
-  const { article, lines, fetchedAt, businessTimezone } = value
+  const { article, lines, sourceVersion, fetchedAt, businessTimezone } = value
 
   if (
     !Array.isArray(lines) ||
+    typeof sourceVersion !== "string" ||
+    !SOURCE_VERSION_PATTERN.test(sourceVersion) ||
     !isIsoTimestamp(fetchedAt) ||
     !isNonEmptyText(businessTimezone)
   ) {
@@ -278,6 +282,7 @@ export function parseArticleDetail(value: unknown): ArticleDetailResponse {
   return {
     article: parsedArticle,
     lines: parsedLines,
+    sourceVersion,
     fetchedAt,
     businessTimezone,
   }

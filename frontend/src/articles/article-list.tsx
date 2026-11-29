@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
 import {
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+  type ColumnDef,
+} from "@tanstack/react-table"
+import {
   AlertTriangleIcon,
   CheckCircle2Icon,
   ChevronLeftIcon,
@@ -14,6 +20,7 @@ import {
   ARTICLE_STATUS_LABELS,
   type ArticleListResponse,
   type ArticleStatus,
+  type ArticleSummary,
   type Filters,
 } from "@/articles/api"
 import { Badge } from "@/components/ui/badge"
@@ -36,9 +43,13 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@/components/ui/native-select"
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import {
   Table,
   TableBody,
@@ -79,7 +90,7 @@ function ArticleStatusBadge({ status }: { status: ArticleStatus }) {
   }
 
   return (
-    <Badge variant="secondary">
+    <Badge variant="destructive">
       <ClockIcon data-icon="inline-start" aria-hidden="true" />
       {ARTICLE_STATUS_LABELS[status]}
     </Badge>
@@ -108,6 +119,123 @@ export function ArticleList({
     filters.batch !== "" && !data.batches.includes(filters.batch)
       ? [filters.batch, ...data.batches]
       : data.batches
+
+  const batchItems = [
+    { value: "", label: "Semua Batch" },
+    ...batchOptions.map((batch) => ({ value: batch, label: batch })),
+  ]
+  const statusItems = [
+    { value: "ALL", label: "Semua" },
+    { value: "PENDING", label: ARTICLE_STATUS_LABELS.PENDING },
+    { value: "DONE", label: ARTICLE_STATUS_LABELS.DONE },
+    { value: "REVIEW", label: ARTICLE_STATUS_LABELS.REVIEW },
+  ]
+
+  const columns: ColumnDef<ArticleSummary>[] = [
+    {
+      accessorKey: "sku",
+      header: "SKU",
+      cell: ({ row }) => (
+        <span className="font-mono font-medium">{row.original.sku}</span>
+      ),
+    },
+    {
+      accessorKey: "skuName",
+      header: "Nama Artikel",
+      cell: ({ row }) => (
+        <span className="block min-w-44 whitespace-normal">
+          {row.original.skuName.trim() || "-"}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "batch",
+      header: "Batch",
+    },
+    {
+      accessorKey: "totalQtyIncomplete",
+      header: () => (
+        <span className="block text-right">Total Qty Incomplete</span>
+      ),
+      cell: ({ row }) => (
+        <span className="block text-right font-mono tabular-nums">
+          {row.original.totalQtyIncomplete}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "invoiceCount",
+      header: () => <span className="block text-right">Jumlah Invoice</span>,
+      cell: ({ row }) => (
+        <span className="block text-right tabular-nums">
+          {row.original.invoiceCount}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "occurrenceCount",
+      header: () => <span className="block text-right">Jumlah Kejadian</span>,
+      cell: ({ row }) => (
+        <span className="block text-right tabular-nums">
+          {row.original.occurrenceCount}
+        </span>
+      ),
+    },
+    {
+      accessorKey: "status",
+      header: "Status",
+      cell: ({ row }) => <ArticleStatusBadge status={row.original.status} />,
+    },
+    {
+      id: "actions",
+      header: () => <span className="block text-right">Aksi</span>,
+      cell: ({ row }) => (
+        <div className="flex justify-end">
+          <Button
+            ref={(node) => {
+              if (node) {
+                detailButtonRefs.current.set(row.original.id, node)
+              } else {
+                detailButtonRefs.current.delete(row.original.id)
+              }
+            }}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            onClick={() => onSelect(row.original.id)}
+          >
+            <EyeIcon data-icon="inline-start" aria-hidden="true" />
+            Lihat Detail
+          </Button>
+        </div>
+      ),
+    },
+  ]
+
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table v8 useReactTable is intentionally used without React Compiler
+  const table = useReactTable({
+    data: data.items,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (article) => article.id,
+    manualFiltering: true,
+    manualPagination: true,
+    rowCount: data.total,
+    autoResetPageIndex: false,
+    state: {
+      pagination: { pageIndex: data.page - 1, pageSize: data.pageSize },
+    },
+    onPaginationChange: (updater) => {
+      const previous = { pageIndex: data.page - 1, pageSize: data.pageSize }
+      const next = typeof updater === "function" ? updater(previous) : updater
+      onFilters({
+        ...filters,
+        page: next.pageIndex + 1,
+        pageSize: next.pageSize,
+      })
+    },
+  })
 
   useEffect(() => {
     if (!returnFocusId) return
@@ -182,55 +310,67 @@ export function ArticleList({
           <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
             <Field>
               <FieldLabel htmlFor="article-batch">Batch</FieldLabel>
-              <NativeSelect
-                id="article-batch"
-                className="w-full"
+              <Select
+                items={batchItems}
                 value={filters.batch}
-                onChange={(event) => {
-                  onFilters({
-                    ...filters,
-                    batch: event.target.value,
-                    page: 1,
-                  })
+                onValueChange={(value) => {
+                  if (value !== null) {
+                    onFilters({
+                      ...filters,
+                      batch: value,
+                      page: 1,
+                    })
+                  }
                 }}
               >
-                <NativeSelectOption value="">Semua Batch</NativeSelectOption>
-                {batchOptions.map((batch) => (
-                  <NativeSelectOption key={batch} value={batch}>
-                    {batch}
-                  </NativeSelectOption>
-                ))}
-              </NativeSelect>
+                <SelectTrigger id="article-batch" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {batchItems.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </Field>
 
             <Field>
               <FieldLabel htmlFor="article-status">Status</FieldLabel>
-              <NativeSelect
-                id="article-status"
-                className="w-full"
+              <Select
+                items={statusItems}
                 value={filters.status}
-                onChange={(event) => {
-                  const nextStatus = event.target.value as
-                    | ArticleStatus
-                    | "ALL"
-                  onFilters({
-                    ...filters,
-                    status: nextStatus,
-                    page: 1,
-                  })
+                onValueChange={(value) => {
+                  if (
+                    value === "ALL" ||
+                    value === "PENDING" ||
+                    value === "DONE" ||
+                    value === "REVIEW"
+                  ) {
+                    onFilters({
+                      ...filters,
+                      status: value,
+                      page: 1,
+                    })
+                  }
                 }}
               >
-                <NativeSelectOption value="ALL">Semua</NativeSelectOption>
-                <NativeSelectOption value="PENDING">
-                  {ARTICLE_STATUS_LABELS.PENDING}
-                </NativeSelectOption>
-                <NativeSelectOption value="DONE">
-                  {ARTICLE_STATUS_LABELS.DONE}
-                </NativeSelectOption>
-                <NativeSelectOption value="REVIEW">
-                  {ARTICLE_STATUS_LABELS.REVIEW}
-                </NativeSelectOption>
-              </NativeSelect>
+                <SelectTrigger id="article-status" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {statusItems.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </Field>
 
             {hasActiveFilters ? (
@@ -247,12 +387,8 @@ export function ArticleList({
               </div>
             ) : null}
           </FieldGroup>
-        </CardContent>
-      </Card>
 
-      {data.items.length === 0 ? (
-        <Card>
-          <CardContent className="p-4 sm:p-6">
+          {data.items.length === 0 ? (
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
@@ -283,124 +419,92 @@ export function ArticleList({
                 </EmptyContent>
               ) : null}
             </Empty>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card>
-          <CardContent className="flex flex-col gap-4 pt-4">
-            <Table>
-              <TableCaption className="sr-only">
-                Daftar kelompok artikel incomplete toko pada halaman {data.page}{" "}
-                dari {totalPages}.
-              </TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>SKU</TableHead>
-                  <TableHead>Nama Artikel</TableHead>
-                  <TableHead>Batch</TableHead>
-                  <TableHead className="text-right">
-                    Total Qty Incomplete
-                  </TableHead>
-                  <TableHead className="text-right">Jumlah Invoice</TableHead>
-                  <TableHead className="text-right">Jumlah Kejadian</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.items.map((article) => (
-                  <TableRow key={article.id}>
-                    <TableCell className="font-mono font-medium">
-                      {article.sku}
-                    </TableCell>
-                    <TableCell className="min-w-44 whitespace-normal">
-                      {article.skuName.trim() || "—"}
-                    </TableCell>
-                    <TableCell>{article.batch}</TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">
-                      {article.totalQtyIncomplete}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {article.invoiceCount}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {article.occurrenceCount}
-                    </TableCell>
-                    <TableCell>
-                      <ArticleStatusBadge status={article.status} />
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        ref={(node) => {
-                          if (node) {
-                            detailButtonRefs.current.set(article.id, node)
-                          } else {
-                            detailButtonRefs.current.delete(article.id)
-                          }
-                        }}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => onSelect(article.id)}
-                      >
-                        <EyeIcon data-icon="inline-start" aria-hidden="true" />
-                        Lihat Detail
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+          ) : (
+            <>
+              <Table>
+                <TableCaption className="sr-only">
+                  Daftar kelompok artikel incomplete toko pada halaman{" "}
+                  {data.page} dari {totalPages}.
+                </TableCaption>
+                <TableHeader>
+                  {table.getHeaderGroups().map((group) => (
+                    <TableRow key={group.id}>
+                      {group.headers.map((header) => (
+                        <TableHead key={header.id}>
+                          {header.isPlaceholder
+                            ? null
+                            : flexRender(
+                                header.column.columnDef.header,
+                                header.getContext()
+                              )}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableHeader>
+                <TableBody>
+                  {table.getRowModel().rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell key={cell.id}>
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext()
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
 
-            <div className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
-              <p className="text-sm text-muted-foreground">
-                Menampilkan halaman{" "}
-                <span className="font-medium text-foreground">{data.page}</span>{" "}
-                dari{" "}
-                <span className="font-medium text-foreground">
-                  {totalPages}
-                </span>{" "}
-                ({data.total} kelompok artikel)
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  disabled={data.page <= 1}
-                  onClick={() =>
-                    onFilters({
-                      ...filters,
-                      page: Math.max(1, data.page - 1),
-                    })
-                  }
-                >
-                  <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />
-                  Sebelumnya
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full"
-                  disabled={data.page >= totalPages}
-                  onClick={() =>
-                    onFilters({
-                      ...filters,
-                      page: Math.min(totalPages, data.page + 1),
-                    })
-                  }
-                >
-                  Berikutnya
-                  <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
-                </Button>
+              <div className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
+                <p className="text-sm text-muted-foreground">
+                  Menampilkan halaman{" "}
+                  <span className="font-medium text-foreground">
+                    {data.page}
+                  </span>{" "}
+                  dari{" "}
+                  <span className="font-medium text-foreground">
+                    {totalPages}
+                  </span>{" "}
+                  ({data.total} kelompok artikel)
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    disabled={!table.getCanPreviousPage()}
+                    onClick={() => table.previousPage()}
+                  >
+                    <ChevronLeftIcon
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                    Sebelumnya
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    disabled={!table.getCanNextPage()}
+                    onClick={() => table.nextPage()}
+                  >
+                    Berikutnya
+                    <ChevronRightIcon
+                      data-icon="inline-end"
+                      aria-hidden="true"
+                    />
+                  </Button>
+                </div>
               </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+            </>
+          )}
+        </CardContent>
+      </Card>
     </section>
   )
 }

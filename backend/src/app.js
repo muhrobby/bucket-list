@@ -1,7 +1,8 @@
 import express from 'express'
 import helmet from 'helmet'
-import { parseArticleQuery } from './articles.js'
+import { parseArticleQuery, validateArticleId } from './articles.js'
 import { fault, isPublicFault } from './errors.js'
+import { validateFeedbackBodyShape } from './feedback.js'
 import { createRequireStore, parseBearer } from './guards.js'
 
 function isPlainObject(value) {
@@ -40,7 +41,7 @@ function mapPublicError(error) {
   return fault('INTERNAL_ERROR')
 }
 
-export function createApp({ config, auth, limiter, articles }) {
+export function createApp({ config, auth, limiter, articles, feedback }) {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
   const requireStore = createRequireStore({ auth, limiter, config })
@@ -194,6 +195,80 @@ export function createApp({ config, auth, limiter, articles }) {
       next(error)
     }
   })
+
+  // 7c. Protected read-only feedback options & feedback results
+  app.get('/api/v1/feedback-options', requireStore, async (req, res, next) => {
+    try {
+      if (Object.keys(req.query).length !== 0) throw fault('INVALID_REQUEST')
+      if (!feedback) throw fault('SERVICE_UNAVAILABLE')
+      res.status(200).json(await feedback.options(res.locals.principal))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.get('/api/v1/articles/:id/feedback', requireStore, async (req, res, next) => {
+    try {
+      if (Object.keys(req.query).length !== 0) throw fault('INVALID_REQUEST')
+      if (!feedback) throw fault('SERVICE_UNAVAILABLE')
+      res.status(200).json(await feedback.read(res.locals.principal, req.params.id))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  // 7d. Protected store feedback submission
+  app.post(
+    '/api/v1/articles/:id/feedback',
+    requireStore,
+    (req, _res, next) => {
+      try {
+        if (Object.keys(req.query).length !== 0) throw fault('INVALID_REQUEST')
+        validateArticleId(req.params.id)
+        if (!req.is('application/json')) throw fault('INVALID_REQUEST')
+        next()
+      } catch (error) {
+        next(error)
+      }
+    },
+    parseJson,
+    async (req, res, next) => {
+      try {
+        validateFeedbackBodyShape(req.body)
+        if (!feedback || typeof feedback.submit !== 'function') {
+          throw fault('SERVICE_UNAVAILABLE')
+        }
+
+        const accountRate = await limiter.consume({
+          bucket: 'submit-account',
+          key: res.locals.principal.id,
+          limit: config.limits.submitAccount.limit,
+          windowSeconds: config.limits.submitAccount.windowSeconds,
+        })
+        if (!accountRate.allowed) {
+          res.set('Retry-After', String(accountRate.retryAfter))
+          throw fault('RATE_LIMITED')
+        }
+
+        const groupRate = await limiter.consume({
+          bucket: 'submit-group',
+          key: req.params.id,
+          limit: config.limits.submitGroup.limit,
+          windowSeconds: config.limits.submitGroup.windowSeconds,
+        })
+        if (!groupRate.allowed) {
+          res.set('Retry-After', String(groupRate.retryAfter))
+          throw fault('RATE_LIMITED')
+        }
+
+        res.status(200).json(
+          await feedback.submit(res.locals.principal, req.params.id, req.body),
+        )
+      } catch (error) {
+        next(error)
+      }
+    },
+  )
 
   // 8. Unknown route 404 + centralized error middleware
   app.use((_req, _res, next) => {

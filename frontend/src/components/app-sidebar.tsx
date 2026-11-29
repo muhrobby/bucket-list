@@ -19,9 +19,14 @@ import {
 
 export type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   onShowList?: () => void
+  onLogout?: () => void
 }
 
-export function AppSidebar({ onShowList, ...props }: AppSidebarProps) {
+export function AppSidebar({
+  onShowList,
+  onLogout,
+  ...props
+}: AppSidebarProps) {
   const { user, logout } = useAuth()
   const { isMobile, setOpenMobile } = useSidebar()
 
@@ -35,6 +40,10 @@ export function AppSidebar({ onShowList, ...props }: AppSidebarProps) {
   function handleLogout() {
     if (isMobile) {
       setOpenMobile(false)
+    }
+    if (onLogout) {
+      onLogout()
+      return
     }
     void logout()
   }

@@ -776,7 +776,7 @@ useEffect(() => {
 
 **Interfaces:** konsumsi endpoint + UI yang sudah dibuat. Output laporan lulus/gagal per gate dan daftar blocker, bukan klaim MVP selesai.
 
-- [ ] **R47: regression lokal.** Jalankan commands berikut satu per satu dari folder yang disebut:
+- [x] **R47: regression lokal.** Jalankan commands berikut satu per satu dari folder yang disebut:
 
 ```bash
 # backend/
@@ -813,7 +813,7 @@ git status --short
 
 - [ ] **R49: smoke Sheets staging read-only, perlu operator.** Konfirmasi spreadsheet terpisah/tersanitasi, format angka/tanggal, header 20 kolom dan volume nyata. Gunakan kredensial backend existing tanpa mencetaknya. Refresh setelah perubahan AppSheet tersanitasi: baris tambahan muncul, fetchedAt baru, kelompok status konsisten/REVIEW sesuai tabel. Verifikasi tidak ada write call/lingkup write. Ukur jumlah row, durasi read, durasi response list/detail dan quota; bandingkan target R1. Jika format/volume tidak cocok, tandai blocked dan revisi kontrak bersama pemilik; jangan diam-diam strip data/truncate detail.
 - [ ] **R50: staging direct + iframe bila domain disetujui.** Lanjut gate auth R15 existing: CORS API, CSP ancestor, sidebar mobile iframe, token fallback, logout/expiry, Cache-Control no-store. Jangan membuat `frontend/public/_headers` dengan wildcard/ancestor tebakan untuk meloloskan embed. Bila domain/ancestor belum tersedia, gate tetap blocked external, bukan gagal kode atau lulus fiktif.
-- [ ] **R51: review diff dan memory.** Pastikan hanya path relevan, tidak ada `.env`, credential, mock data block, `app/dashboard/page.tsx` yang tidak terpakai, import Next.js atau placeholder icon tersisa. Tulis hasil command aktual, status per task, blocker staging/role/format, next action exact pada memory. Tidak mengubah status FR-09/10/11 menjadi selesai. Commit opsional `test: verify store article read acceptance`.
+- [x] **R51: review diff dan memory.** Pastikan hanya path relevan, tidak ada `.env`, credential, mock data block, `app/dashboard/page.tsx` yang tidak terpakai, import Next.js atau placeholder icon tersisa. Tulis hasil command aktual, status per task, blocker staging/role/format, next action exact pada memory. Tidak mengubah status FR-09/10/11 menjadi selesai. Commit opsional `test: verify store article read acceptance`.
 
 ## Definition of done FR-07/08
 

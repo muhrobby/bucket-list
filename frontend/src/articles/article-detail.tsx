@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -34,6 +34,7 @@ export type ArticleDetailProps = {
   data: ArticleDetailResponse
   onBack: () => void
   headingRef?: RefObject<HTMLHeadingElement | null>
+  action?: ReactNode
 }
 
 function DetailStatusBadge({ status }: { status: ArticleStatus }) {
@@ -56,7 +57,7 @@ function DetailStatusBadge({ status }: { status: ArticleStatus }) {
   }
 
   return (
-    <Badge variant="secondary">
+    <Badge variant="destructive">
       <ClockIcon data-icon="inline-start" aria-hidden="true" />
       {ARTICLE_STATUS_LABELS[status]}
     </Badge>
@@ -67,10 +68,11 @@ export function ArticleDetail({
   data,
   onBack,
   headingRef,
+  action,
 }: ArticleDetailProps) {
   const internalHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const activeHeadingRef = headingRef ?? internalHeadingRef
-  const { article, lines, businessTimezone } = data
+  const { article, lines } = data
 
   useEffect(() => {
     activeHeadingRef.current?.focus()
@@ -104,7 +106,7 @@ export function ArticleDetail({
       ) : null}
 
       <Card>
-        <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             <CardTitle>
               <h1
@@ -114,7 +116,7 @@ export function ArticleDetail({
                 className="text-lg font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="font-mono">{article.sku}</span>
-                {article.skuName.trim() ? ` — ${article.skuName}` : ""}
+                {article.skuName.trim() ? ` - ${article.skuName}` : ""}
               </h1>
             </CardTitle>
             <CardDescription>
@@ -124,20 +126,17 @@ export function ArticleDetail({
               • {article.batch}
             </CardDescription>
           </div>
-          <DetailStatusBadge status={article.status} />
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <DetailStatusBadge status={article.status} />
+            {action}
+          </div>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1 rounded-xl border p-3">
               <dt className="text-xs text-muted-foreground">Jumlah Invoice</dt>
               <dd className="text-lg font-semibold tabular-nums">
                 {article.invoiceCount}
-              </dd>
-            </div>
-            <div className="flex flex-col gap-1 rounded-xl border p-3">
-              <dt className="text-xs text-muted-foreground">Jumlah Kejadian</dt>
-              <dd className="text-lg font-semibold tabular-nums">
-                {article.occurrenceCount}
               </dd>
             </div>
             <div className="flex flex-col gap-1 rounded-xl border p-3">
@@ -156,21 +155,20 @@ export function ArticleDetail({
         <CardHeader>
           <CardTitle>Daftar Kejadian Incomplete</CardTitle>
           <CardDescription>
-            Seluruh baris kejadian sumber untuk kelompok ini. Semua timestamp
-            sumber menggunakan zona waktu {businessTimezone}.
+            Seluruh baris kejadian sumber untuk kelompok ini.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
             <TableCaption className="sr-only">
               Daftar {lines.length} kejadian incomplete untuk SKU {article.sku}{" "}
-              pada {article.batch} dengan zona waktu {businessTimezone}.
+              pada {article.batch}.
             </TableCaption>
             <TableHeader>
               <TableRow>
                 <TableHead>No. Invoice</TableHead>
-                <TableHead>Tanggal Invoice ({businessTimezone})</TableHead>
-                <TableHead>Tanggal Incomplete ({businessTimezone})</TableHead>
+                <TableHead>Tanggal Invoice</TableHead>
+                <TableHead>Tanggal Incomplete</TableHead>
                 <TableHead>Channel</TableHead>
                 <TableHead>Alasan</TableHead>
                 <TableHead className="text-right">Qty Incomplete</TableHead>
@@ -186,9 +184,9 @@ export function ArticleDetail({
                   <TableCell className="font-mono">
                     {line.incompleteDate}
                   </TableCell>
-                  <TableCell>{line.channel.trim() || "—"}</TableCell>
+                  <TableCell>{line.channel.trim() || "-"}</TableCell>
                   <TableCell className="min-w-44 whitespace-normal">
-                    {line.reason.trim() || "—"}
+                    {line.reason.trim() || "-"}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
                     {line.qtyIncomplete}

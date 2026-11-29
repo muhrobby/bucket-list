@@ -525,3 +525,329 @@ test("get membedakan external abort, timeout lokal, dan JSON invalid serta mendu
   assert.deepEqual(listRes, { path: `${baseUrl}/articles?page=1` })
   assert.deepEqual(detailRes, { path: `${baseUrl}/articles/A492%3A001` })
 })
+
+test("get mengizinkan /feedback-options exact dan menolak varian tidak valid", async () => {
+  let calls = 0
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input, init) => {
+      calls += 1
+      assert.equal(String(input), `${baseUrl}/feedback-options`)
+      assert.equal(init?.method, "GET")
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`)
+      return json({ tpSlocs: [], reasons: [] })
+    },
+    now,
+  })
+
+  const ok = await client.get("/feedback-options")
+  assert.deepEqual(ok, { tpSlocs: [], reasons: [] })
+  assert.equal(calls, 1)
+
+  for (const badPath of [
+    "/feedback-options?x=1",
+    "/feedback-options/",
+    "/feedback-options/extra",
+    "/feedback-options#frag",
+  ]) {
+    await assert.rejects(client.get(badPath), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.code, "INVALID_REQUEST")
+      assert.equal(err.status, 400)
+      return true
+    })
+  }
+  assert.equal(calls, 1)
+})
+
+test("post memakai Bearer aktif, JSON exact, credentials omit, no-store, Content-Type application/json", async () => {
+  const blockedStorage = {
+    getItem() {
+      throw new Error("blocked")
+    },
+    setItem() {
+      throw new Error("blocked")
+    },
+    removeItem() {
+      throw new Error("blocked")
+    },
+  }
+  const body = {
+    sourceVersion: "a".repeat(64),
+    tpSlocId: "2",
+    qtyTp: "5",
+    articleDocument: "000123",
+    reasonId: "",
+    receipt: "",
+    previousDestination: "",
+    previousDocument: "",
+    detailReason: "",
+  }
+
+  for (const storage of [makeMemoryStorage(), blockedStorage]) {
+    let calls = 0
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async (input, init) => {
+        calls += 1
+        assert.equal(String(input).includes(token), false)
+        assert.equal(init?.credentials, "omit")
+        assert.equal(init?.cache, "no-store")
+        if (calls === 1) {
+          return json({ token, user, expiresAt })
+        }
+        assert.equal(String(input), `${baseUrl}/articles/A492%3A0010452528%3A23-11-2026/feedback`)
+        assert.equal(init?.method, "POST")
+        const headers = new Headers(init?.headers)
+        assert.equal(headers.get("Authorization"), `Bearer ${token}`)
+        assert.equal(headers.get("Content-Type"), "application/json")
+        assert.equal(init?.body, JSON.stringify(body))
+        return json({ feedback: { id: "A492:0010452528:23-11-2026" }, articleStatus: "DONE" })
+      },
+      now,
+    })
+
+    await client.login("00123", " pass ")
+    const result = await client.post(
+      "/articles/A492%3A0010452528%3A23-11-2026/feedback",
+      body
+    )
+    assert.deepEqual(result, {
+      feedback: { id: "A492:0010452528:23-11-2026" },
+      articleStatus: "DONE",
+    })
+    if ("map" in storage) {
+      assert.equal(storage.map.size, 1)
+      assert.equal(storage.map.get("bucket-list:v1:token"), token)
+    }
+  }
+})
+
+test("post menolak path di luar /articles/:id/feedback dan menolak tanpa token sebelum fetch", async () => {
+  let calls = 0
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      calls += 1
+      return json({})
+    },
+    now,
+  })
+
+  for (const badPath of [
+    "https://evil.invalid/articles/1/feedback",
+    "//evil.invalid/articles/1/feedback",
+    "/auth/login",
+    "/articles",
+    "/articles/1",
+    "/articles//feedback",
+    "/articles/1/feedback?x=1",
+    "/articles/1/feedback#frag",
+    "/articles/1/feedback/extra",
+    "/feedback-options",
+  ]) {
+    await assert.rejects(client.post(badPath, {}), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.code, "INVALID_REQUEST")
+      assert.equal(err.status, 400)
+      return true
+    })
+  }
+  assert.equal(calls, 0)
+
+  const anonClient = createSessionClient({
+    baseUrl,
+    storage: makeMemoryStorage(),
+    fetchImpl: async () => {
+      calls += 1
+      return json({})
+    },
+    now,
+  })
+  await assert.rejects(anonClient.post("/articles/A492%3A001/feedback", {}), (err: unknown) => {
+    assert.ok(err instanceof SessionError)
+    assert.equal(err.code, "SESSION_INVALID")
+    assert.equal(err.status, 401)
+    return true
+  })
+  assert.equal(calls, 0)
+})
+
+test("logout dan login baru saat post terlambat menghasilkan AbortError tanpa menghapus sesi baru", async () => {
+  // Logout saat POST pending
+  {
+    const storage = makeMemoryStorage()
+    storage.setItem("bucket-list:v1:token", token)
+    let releasePost!: (response: Response) => void
+    const pendingPost = new Promise<Response>((resolve) => {
+      releasePost = resolve
+    })
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async (input) => {
+        if (String(input).endsWith("/auth/logout")) return new Response(null, { status: 204 })
+        return pendingPost
+      },
+      now,
+    })
+
+    const postPromise = client.post("/articles/A492%3A001/feedback", {})
+    const rejected = assert.rejects(postPromise, { name: "AbortError" })
+    await client.logout()
+    releasePost(json({ feedback: { id: "stale" }, articleStatus: "DONE" }))
+    await rejected
+    assert.equal(storage.getItem("bucket-list:v1:token"), null)
+  }
+
+  // Login baru saat POST lama membalas 401 terlambat
+  {
+    const storage = makeMemoryStorage()
+    storage.setItem("bucket-list:v1:token", token)
+    let releasePost!: (response: Response) => void
+    const pendingPost = new Promise<Response>((resolve) => {
+      releasePost = resolve
+    })
+    const userB = { ...user, id: "u-b", name: "PIC B", storeCode: "B001", storeName: "Toko B" }
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async (input) => {
+        if (String(input).endsWith("/auth/login")) {
+          return json({ token: tokenB, user: userB, expiresAt })
+        }
+        return pendingPost
+      },
+      now,
+    })
+
+    const stalePost = client.post("/articles/A492%3A001/feedback", {})
+    const rejected = assert.rejects(stalePost, { name: "AbortError" })
+    const loginB = await client.login("00123", "other")
+    assert.equal(loginB.user.id, "u-b")
+
+    releasePost(json({ error: { code: "SESSION_INVALID", message: "Sesi habis" } }, 401))
+    await rejected
+    assert.equal(storage.getItem("bucket-list:v1:token"), tokenB)
+  }
+})
+
+test("post membedakan 401/403, 409/429/503, external abort, timeout/network tanpa retry otomatis, dan tidak membatalkan get", async () => {
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+
+  // 409/429/503 tidak menghapus sesi
+  for (const item of [
+    { status: 409, code: "SOURCE_CHANGED", headers: {}, retryAfter: null },
+    { status: 429, code: "RATE_LIMITED", headers: { "Retry-After": "60" }, retryAfter: 60 },
+    { status: 503, code: "WRITE_UNCONFIRMED", headers: {}, retryAfter: null },
+  ] as const) {
+    storage.setItem("bucket-list:v1:token", token)
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async () =>
+        json({ error: { code: item.code, message: "Pesan" } }, item.status, item.headers),
+      now,
+    })
+    await assert.rejects(client.post("/articles/A492%3A001/feedback", {}), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.status, item.status)
+      assert.equal(err.code, item.code)
+      assert.equal(err.retryAfterSeconds, item.retryAfter)
+      return true
+    })
+    assert.equal(storage.getItem("bucket-list:v1:token"), token)
+  }
+
+  // 401/403 membersihkan sesi aktif
+  for (const status of [401, 403]) {
+    storage.setItem("bucket-list:v1:token", token)
+    const client = createSessionClient({
+      baseUrl,
+      storage,
+      fetchImpl: async () =>
+        json({ error: { code: "SESSION_INVALID", message: "Sesi habis" } }, status),
+      now,
+    })
+    await assert.rejects(client.post("/articles/A492%3A001/feedback", {}), (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.status, status)
+      return true
+    })
+    assert.equal(storage.getItem("bucket-list:v1:token"), null)
+  }
+
+  // Timeout lokal -> SessionError TIMEOUT (1 call, no auto-retry)
+  storage.setItem("bucket-list:v1:token", token)
+  let timeoutCalls = 0
+  const timeoutClient = createSessionClient({
+    baseUrl,
+    storage,
+    timeoutMs: 15,
+    fetchImpl: async (_input, init) => {
+      timeoutCalls += 1
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          const err = new Error("aborted")
+          err.name = "AbortError"
+          reject(err)
+        })
+      })
+    },
+    now,
+  })
+  await assert.rejects(timeoutClient.post("/articles/A492%3A001/feedback", {}), (err: unknown) => {
+    assert.ok(err instanceof SessionError)
+    assert.equal(err.code, "TIMEOUT")
+    assert.equal(err.status, 0)
+    return true
+  })
+  assert.equal(timeoutCalls, 1)
+
+  // Network error -> SessionError NETWORK_ERROR (1 call, no auto-retry)
+  let networkCalls = 0
+  const networkClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      networkCalls += 1
+      throw new TypeError("fetch failed")
+    },
+    now,
+  })
+  await assert.rejects(networkClient.post("/articles/A492%3A001/feedback", {}), (err: unknown) => {
+    assert.ok(err instanceof SessionError)
+    assert.equal(err.code, "NETWORK_ERROR")
+    assert.equal(err.status, 0)
+    return true
+  })
+  assert.equal(networkCalls, 1)
+
+  // POST paralel dengan GET tidak saling membatalkan
+  const parallelClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input, init) => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      return json({ method: init?.method, path: String(input) })
+    },
+    now,
+  })
+  const [getRes, postRes] = await Promise.all([
+    parallelClient.get("/feedback-options"),
+    parallelClient.post("/articles/A492%3A001/feedback", { ok: true }),
+  ])
+  assert.deepEqual(getRes, { method: "GET", path: `${baseUrl}/feedback-options` })
+  assert.deepEqual(postRes, {
+    method: "POST",
+    path: `${baseUrl}/articles/A492%3A001/feedback`,
+  })
+})

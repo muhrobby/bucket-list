@@ -58,6 +58,7 @@ const listFixture = {
 const detailFixture = {
   article: summaryFixture,
   lines: lineFixtures,
+  sourceVersion: "a".repeat(64),
   fetchedAt: "2026-11-27T10:00:00.000Z",
   businessTimezone: "Asia/Jakarta",
 }
@@ -135,6 +136,7 @@ test("parseArticleList dan parseArticleDetail mempertahankan nol awal, decimal s
   })
 
   assert.equal(parsedDetail.article.sku, "0010452528")
+  assert.equal(parsedDetail.sourceVersion, "a".repeat(64))
   assert.equal(parsedDetail.lines.length, 2)
   assert.equal(parsedDetail.lines[0].id, "0001")
   assert.equal(parsedDetail.lines[0].invoiceNo, "0012345678")
@@ -221,6 +223,12 @@ test("parseArticleDetail menolak payload malformed, jumlah lines tidak cocok, da
       ...detailFixture,
       lines: [{ ...lineFixtures[0], reason: null }, lineFixtures[1]],
     },
+    { ...detailFixture, sourceVersion: undefined },
+    { ...detailFixture, sourceVersion: "A".repeat(64) },
+    { ...detailFixture, sourceVersion: "a".repeat(63) },
+    { ...detailFixture, sourceVersion: "a".repeat(65) },
+    { ...detailFixture, sourceVersion: "g".repeat(64) },
+    { ...detailFixture, sourceVersion: 12345 },
     { ...detailFixture, fetchedAt: "invalid" },
     { ...detailFixture, businessTimezone: "" },
   ]
