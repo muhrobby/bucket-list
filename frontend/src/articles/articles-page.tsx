@@ -12,6 +12,7 @@ import {
 import { ArticleDetail } from "@/articles/article-detail"
 import { ArticleList } from "@/articles/article-list"
 import { useAuth } from "@/auth/auth-provider"
+import { FeedbackImportDialog } from "@/feedback/feedback-import-dialog"
 import { SessionError } from "@/auth/session"
 import { ArticleShell } from "@/components/article-shell"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -62,7 +63,7 @@ function formatFetchedAt(fetchedAt: string, timeZone: string): string {
 type PendingNavigationAction = "list" | "refresh" | "logout"
 
 export function ArticlesPage() {
-  const { get, logout } = useAuth()
+  const { get, logout, user } = useAuth()
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [refreshVersion, setRefreshVersion] = useState(0)
@@ -86,6 +87,17 @@ export function ArticlesPage() {
   const [focusFeedbackResult, setFocusFeedbackResult] = useState(false)
   const [cachedFeedbackOptions, setCachedFeedbackOptions] =
     useState<FeedbackOptionsResponse | null>(null)
+  const [offlineImportLocked, setOfflineImportLocked] = useState(() => {
+    try {
+      return sessionStorage.getItem(
+        `bucket-list:v1:feedback-import-uncertain:${user?.id ?? ""}:${user?.storeCode ?? ""}`
+      ) === "1"
+    } catch {
+      return false
+    }
+  })
+  const [offlineImportBusy, setOfflineImportBusy] = useState(false)
+  const identityKey = `${user?.id ?? ""}:${user?.storeCode ?? ""}`
   const listHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
@@ -214,7 +226,8 @@ export function ArticlesPage() {
   }, [logout])
 
   const shouldGuardNavigation =
-    selectedId !== null && (isFeedbackDirty || isFeedbackPending)
+    offlineImportBusy ||
+    (selectedId !== null && (isFeedbackDirty || isFeedbackPending))
 
   const handleRequestShowList = useCallback(() => {
     if (shouldGuardNavigation) {
@@ -299,6 +312,39 @@ export function ArticlesPage() {
     [selectedId]
   )
 
+  const handleOfflineAmbiguityChange = useCallback(
+    (busy: boolean, articleIds: string[]) => {
+      setOfflineImportBusy(busy)
+      if (busy) {
+        setOfflineImportLocked(true)
+      } else {
+        setOfflineImportLocked(false)
+        setAmbiguousArticles((prev) => {
+          if (!articleIds.length) return {}
+          const next = { ...prev }
+          for (const id of articleIds) delete next[id]
+          return next
+        })
+      }
+      if (busy) {
+        if (articleIds.length) {
+          setAmbiguousArticles((prev) => ({
+            ...prev,
+            ...Object.fromEntries(articleIds.map((id) => [id, true])),
+          }))
+        }
+      }
+    },
+    []
+  )
+
+  const handleOfflineImportCommitted = useCallback(() => {
+    setCachedFeedbackOptions(null)
+    setRefreshVersion((version) => version + 1)
+    setAmbiguousArticles({})
+    setOfflineImportLocked(false)
+  }, [])
+
   const activeMeta = detail ?? list
 
   return (
@@ -308,7 +354,7 @@ export function ArticlesPage() {
     >
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
             {activeMeta
               ? `Terakhir diperbarui: ${formatFetchedAt(
                   activeMeta.fetchedAt,
@@ -428,6 +474,16 @@ export function ArticlesPage() {
               pendingReturnFocus ? (lastSelectedId ?? "__heading__") : null
             }
             onReturnFocusHandled={handleReturnFocusHandled}
+            actions={
+              <FeedbackImportDialog
+                key={identityKey}
+                identityKey={identityKey}
+                q={filters.q}
+                batch={filters.batch}
+                onCommitted={handleOfflineImportCommitted}
+                onAmbiguityChange={handleOfflineAmbiguityChange}
+              />
+            }
           />
         ) : null}
 
@@ -445,6 +501,7 @@ export function ArticlesPage() {
             onRefreshArticle={handlePanelRefreshArticle}
             initialAmbiguous={Boolean(ambiguousArticles[detail.article.id])}
             onAmbiguousChange={handleAmbiguousChange}
+            globallyBlocked={offlineImportLocked}
             focusResultOnLoad={focusFeedbackResult}
             onResultFocusHandled={handleResultFocusHandled}
           >

@@ -6,6 +6,8 @@ import { createAuth } from './auth.js'
 import { createBucketLoader } from './bucket-source.js'
 import { createCachedLoader } from './cache.js'
 import { readConfig } from './config.js'
+import { createFeedbackImportService } from './feedback-import.js'
+import { createFeedbackImportStore } from './feedback-import-store.js'
 import { createFeedbackOptionsLoader } from './feedback-options.js'
 import { createFeedbackWriter } from './feedback-writer.js'
 import { createFeedbackService } from './feedback.js'
@@ -108,6 +110,14 @@ async function start() {
     invalidateBucketCache: () => cache.delete('bucket-source'),
     writer: feedbackWriter,
   })
+  const importStore = createFeedbackImportStore({ client: redisClient, namespace: config.namespace })
+  const feedbackImport = createFeedbackImportService({
+    loadFreshBucketSource,
+    loadFreshFeedbackOptions,
+    store: importStore,
+    writer: feedbackWriter,
+    invalidateBucketCache: () => cache.delete('bucket-source'),
+  })
   const auth = createAuth({
     loadMaster,
     sessions,
@@ -115,7 +125,7 @@ async function start() {
     nikMaxLength: config.nikMaxLength,
     passwordMaxLength: config.passwordMaxLength,
   })
-  const app = createApp({ config, auth, limiter, articles, feedback })
+  const app = createApp({ config, auth, limiter, articles, feedback, feedbackImport })
 
   const server = app.listen(config.port, config.host)
   try {

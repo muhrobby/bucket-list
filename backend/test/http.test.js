@@ -10,6 +10,8 @@ import { fault } from '../src/errors.js'
 import { assertStoreScope, createRequireStore, parseBearer } from '../src/guards.js'
 import { makeEnv, makeMaster, makeSessions } from './helpers.js'
 
+const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Feedback-Result'
+
 async function startServer(t, app) {
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -272,7 +274,7 @@ test('CORS allowlist exact, preflight 204 tanpa auth/limiter, dan origin tak dii
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'http://localhost:5173')
   assert.equal(preflight.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS')
   assert.equal(preflight.headers.get('access-control-allow-headers'), 'Authorization, Content-Type')
-  assert.equal(preflight.headers.get('access-control-expose-headers'), 'Retry-After')
+  assert.equal(preflight.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
   assert.equal(preflight.headers.get('access-control-allow-credentials'), null)
   assert.match(preflight.headers.get('vary') ?? '', /Origin/i)
   assert.equal(limiterCalls, 0)
@@ -335,7 +337,7 @@ test('429 rate limit menyertakan Retry-After dan proxy spoof tidak mengubah IP s
   })
   assert.equal(limited.status, 429)
   assert.equal(limited.headers.get('retry-after'), '42')
-  assert.equal(limited.headers.get('access-control-expose-headers'), 'Retry-After')
+  assert.equal(limited.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
   assert.equal(limited.headers.get('cache-control'), 'no-store')
   assertErrorBody(await limited.json(), 'RATE_LIMITED')
 })

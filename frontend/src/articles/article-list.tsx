@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
+import type { ReactNode } from "react"
 import {
   flexRender,
   getCoreRowModel,
@@ -68,6 +69,7 @@ export type ArticleListProps = {
   listHeadingRef?: RefObject<HTMLHeadingElement | null>
   returnFocusId?: string | null
   onReturnFocusHandled?: () => void
+  actions?: ReactNode
 }
 
 function ArticleStatusBadge({ status }: { status: ArticleStatus }) {
@@ -105,6 +107,7 @@ export function ArticleList({
   listHeadingRef,
   returnFocusId,
   onReturnFocusHandled,
+  actions,
 }: ArticleListProps) {
   const [draft, setDraft] = useState(filters.q)
   const internalHeadingRef = useRef<HTMLHeadingElement | null>(null)
@@ -359,6 +362,7 @@ export function ArticleList({
                 </Button>
               </div>
             ) : null}
+            {actions}
             </FieldGroup>
           </form>
 

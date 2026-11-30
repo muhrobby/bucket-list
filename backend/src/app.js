@@ -3,6 +3,8 @@ import helmet from 'helmet'
 import { parseArticleQuery, validateArticleId } from './articles.js'
 import { fault, isPublicFault } from './errors.js'
 import { validateFeedbackBodyShape } from './feedback.js'
+import { createFeedbackImportRouter } from './feedback-import-routes.js'
+import { IMPORT_BASE } from './feedback-import-contract.js'
 import { createRequireStore, parseBearer } from './guards.js'
 
 function isPlainObject(value) {
@@ -41,7 +43,7 @@ function mapPublicError(error) {
   return fault('INTERNAL_ERROR')
 }
 
-export function createApp({ config, auth, limiter, articles, feedback }) {
+export function createApp({ config, auth, limiter, articles, feedback, feedbackImport }) {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
   const requireStore = createRequireStore({ auth, limiter, config })
@@ -71,7 +73,10 @@ export function createApp({ config, auth, limiter, articles, feedback }) {
     }
 
     res.set('Access-Control-Allow-Origin', origin)
-    res.set('Access-Control-Expose-Headers', 'Retry-After')
+    res.set(
+      'Access-Control-Expose-Headers',
+      'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Feedback-Result',
+    )
 
     if (req.method === 'OPTIONS') {
       res.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -268,6 +273,15 @@ export function createApp({ config, auth, limiter, articles, feedback }) {
         next(error)
       }
     },
+  )
+
+  // 7e. Protected offline feedback export/import routes
+  app.use(
+    IMPORT_BASE,
+    feedbackImport
+      ? createFeedbackImportRouter({ config, auth, limiter, feedbackImport })
+      // Absent dependency keeps old callers working while routes answer 503.
+      : (_req, _res, next) => next(fault('SERVICE_UNAVAILABLE')),
   )
 
   // 8. Unknown route 404 + centralized error middleware
