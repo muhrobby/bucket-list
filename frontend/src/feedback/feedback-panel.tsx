@@ -59,6 +59,7 @@ export type FeedbackPanelProps = {
   onPendingChange?: (pending: boolean) => void
   onRefreshArticle?: () => void
   initialAmbiguous?: boolean
+  globallyBlocked?: boolean
   onAmbiguousChange?: (ambiguous: boolean) => void
   focusResultOnLoad?: boolean
   onResultFocusHandled?: () => void
@@ -124,6 +125,7 @@ export function FeedbackPanel({
   onPendingChange,
   onRefreshArticle,
   initialAmbiguous = false,
+  globallyBlocked = false,
   onAmbiguousChange,
   focusResultOnLoad = false,
   onResultFocusHandled,
@@ -776,6 +778,7 @@ export function FeedbackPanel({
 
   const formBlocked =
     pending ||
+    globallyBlocked ||
     submitNotice?.kind === "source_changed" ||
     submitNotice?.kind === "review_required" ||
     submitNotice?.kind === "write_busy" ||

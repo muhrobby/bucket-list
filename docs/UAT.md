@@ -18,7 +18,7 @@ Acuan:
 - [PRD](prd.md) dan [flow](flow.md): konteks bisnis; keputusan terbaru pada memory/plan mengoreksi ketentuan lama yang belum diselaraskan, termasuk tidak menampilkan nilai uang.
 - [Plan auth](superpowers/plans/2026-11-27-fr01-fr02-auth-store.md): R15.
 - [Plan artikel](superpowers/plans/2026-11-27-fr07-fr08-artikel-store.md): R48–R50.
-- [Plan feedback](superpowers/plans/2026-11-28-fr09-fr10-fr11-feedback-store.md): R61, R65–R68.
+- [Plan feedback](superpowers/plans/2026-11-28-fr09-fr10-fr11-feedback-store.md): R61, R65–R68; [Offline Feedback Excel](superpowers/plans/2026-11-29-offline-feedback-excel.md): Task 9.
 - [Plan UI Store](superpowers/plans/2026-11-29-store-feedback-ui-improvements.md): Task 4 Step 3.
 
 ## 2. Identitas pelaksanaan
@@ -155,6 +155,26 @@ Jalankan tiap skenario UX relevan pada lebar **360, 768, dan 1280 px**. Catat PA
 | EMB-02 | Blokir storage iframe; uji expiry, dirty close, 429 dan timeout ambigu dalam iframe | Fallback memory aman; sesi/data dibersihkan; guard sama; jika embed tidak didukung, arahkan buka langsung tanpa token URL/postMessage | NOT RUN |
 | EMB-03 | Operator periksa response header staging dan bundle publik | Data privat `Cache-Control: no-store`; CSP frontend membatasi resource/connect-src/frame-ancestors approved; tidak ada wildcard/null origin atau secret backend dalam bundle | NOT RUN |
 | UX-04 | Jalankan development StrictMode; ganti artikel cepat, reload dan logout saat GET pending | Cleanup/abort benar; tidak ada data sesi/kelompok lama; StrictMode tidak menyebabkan POST otomatis | NOT RUN |
+
+## 9A. Offline Feedback Excel
+
+Skenario Excel desktop dan batas operator tetap gate manual. Automated Node tests bukan bukti kompatibilitas desktop Excel, browser, embed, atau write staging.
+
+| ID | Langkah | Hasil wajib | Status |
+|---|---|---|---|
+| EXL01 | Export dua artikel PENDING dengan SKU/dokumen nol awal; buka di Excel desktop | Dropdown H/K berfungsi; source terkunci; teks/nol awal utuh | NOT RUN |
+| EXL02 | Ketik lalu paste TP/SLoc asing | Input invalid ditolak; seluruh file ditolak server-side tanpa write | NOT RUN |
+| EXL03 | Coba field wajib kosong/asing pada setiap cabang TP dan alasan | Issue per kolom benar; nol tersimpan | NOT RUN |
+| EXL04 | Perbaiki workbook koreksi dan upload ulang | Input aman dipertahankan; dropdown utuh; preview valid | NOT RUN |
+| EXL05 | Sortir, hapus/tambah/duplikasi baris, ubah source/header/metadata | Sortir diterima; tamper dan membership invalid ditolak | NOT RUN |
+| EXL06 | 100 baris, baris terakhir invalid | Seluruh file ditolak; tidak ada PREPARED atau business write | NOT RUN |
+| EXL07 | Konfirmasi valid dua kali; submit online saat preview | Tepat satu batch; replay tidak menggandakan; stale preview ditolak | NOT RUN |
+| EXL08 | Putuskan koneksi saat confirm, reload, periksa status | Tidak ada POST otomatis; ambiguity tetap terkunci; hanya COMMITTED membuka lock | NOT RUN |
+| EXL09 | Expire export/preview atau evict snapshot Redis | Pesan re-export/revalidate; tidak mempercayai metadata file | NOT RUN |
+| EXL10 | Download otomatis diblokir di Google Sites iframe | Download manual tetap tersedia; UI tidak mengaku download sukses | NOT RUN |
+| EXL11 | Keyboard/screenreader dan lebar 360/768/1280 | Label/fokus/scroll/close sesuai; tidak ada request ganda | NOT RUN |
+| EXL12 | 100 artikel/500 source rows, ZIP berbahaya dan timeout pada container 384 MiB | Batas ditegakkan; server tetap sehat | NOT RUN |
+| EXL13 | Dua instance API berbagi Redis; batch berbarengan submit online | Satu writer; tak ada partial write atau auto-unlock | NOT RUN |
 
 ## 10. Pengukuran target respons <1 detik
 
