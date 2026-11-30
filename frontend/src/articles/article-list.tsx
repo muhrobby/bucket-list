@@ -149,10 +149,6 @@ export function ArticleList({
       ),
     },
     {
-      accessorKey: "batch",
-      header: "Batch",
-    },
-    {
       accessorKey: "totalQtyIncomplete",
       header: () => (
         <span className="block text-right">Total Qty Incomplete</span>
@@ -169,15 +165,6 @@ export function ArticleList({
       cell: ({ row }) => (
         <span className="block text-right tabular-nums">
           {row.original.invoiceCount}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "occurrenceCount",
-      header: () => <span className="block text-right">Jumlah Kejadian</span>,
-      cell: ({ row }) => (
-        <span className="block text-right tabular-nums">
-          {row.original.occurrenceCount}
         </span>
       ),
     },
@@ -200,7 +187,6 @@ export function ArticleList({
               }
             }}
             type="button"
-            variant="outline"
             size="sm"
             className="rounded-full"
             onClick={() => onSelect(row.original.id)}
