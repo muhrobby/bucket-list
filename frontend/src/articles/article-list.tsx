@@ -280,36 +280,19 @@ export function ArticleList({
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <form
-            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            className="flex flex-col gap-3 md:flex-row md:items-end"
             onSubmit={(event) => {
               event.preventDefault()
               onFilters({ ...filters, q: draft.trim(), page: 1 })
             }}
           >
-            <FieldGroup className="flex-1">
-              <Field>
-                <FieldLabel htmlFor="article-search">
-                  Cari SKU atau nama artikel
-                </FieldLabel>
-                <Input
-                  id="article-search"
-                  type="search"
-                  value={draft}
-                  maxLength={100}
-                  placeholder="Contoh: 0010452528 atau nama artikel"
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-              </Field>
-            </FieldGroup>
-            <Button type="submit" className="rounded-full">
-              <SearchIcon data-icon="inline-start" aria-hidden="true" />
-              Cari
-            </Button>
-          </form>
-
-          <FieldGroup className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+            <FieldGroup className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,2fr)_minmax(10rem,1fr)_minmax(9rem,1fr)_auto_auto] lg:items-end">
             <Field>
-              <FieldLabel htmlFor="article-batch">Batch</FieldLabel>
+              <FieldLabel htmlFor="article-search" className="sr-only">Cari SKU atau nama artikel</FieldLabel>
+              <Input id="article-search" type="search" value={draft} maxLength={100} placeholder="SKU atau nama artikel" onChange={(event) => setDraft(event.target.value)} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="article-batch" className="sr-only">Batch</FieldLabel>
               <Select
                 items={batchItems}
                 value={filters.batch}
@@ -339,7 +322,7 @@ export function ArticleList({
             </Field>
 
             <Field>
-              <FieldLabel htmlFor="article-status">Status</FieldLabel>
+              <FieldLabel htmlFor="article-status" className="sr-only">Status</FieldLabel>
               <Select
                 items={statusItems}
                 value={filters.status}
@@ -373,6 +356,10 @@ export function ArticleList({
               </Select>
             </Field>
 
+            <Button type="submit" className="rounded-full">
+              <SearchIcon data-icon="inline-start" aria-hidden="true" />
+              Cari
+            </Button>
             {hasActiveFilters ? (
               <div className="flex items-end">
                 <Button
@@ -386,7 +373,8 @@ export function ArticleList({
                 </Button>
               </div>
             ) : null}
-          </FieldGroup>
+            </FieldGroup>
+          </form>
 
           {data.items.length === 0 ? (
             <Empty>
