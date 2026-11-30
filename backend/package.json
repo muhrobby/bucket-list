@@ -9,13 +9,15 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "dev": "node --env-file=.env --watch src/server.js",
-    "test": "node --test test/config.test.js test/master.test.js test/auth.test.js test/redis-unit.test.js test/http.test.js test/bucket-source.test.js test/articles.test.js test/articles-http.test.js test/feedback-options.test.js test/feedback.test.js test/feedback-writer.test.js test/feedback-http.test.js",
+    "test": "node --test test/config.test.js test/master.test.js test/auth.test.js test/redis-unit.test.js test/http.test.js test/bucket-source.test.js test/articles.test.js test/articles-http.test.js test/feedback-options.test.js test/feedback.test.js test/feedback-writer.test.js test/feedback-http.test.js test/feedback-import-contract.test.js test/feedback-import-store.test.js test/feedback-import-workbook.test.js test/feedback-import-service.test.js test/feedback-import-http.test.js",
     "test:redis": "node --env-file-if-exists=.env --env-file-if-exists=.env.test --test test/redis.test.js"
   },
   "dependencies": {
+    "exceljs": "4.4.0",
     "express": "^5.3.0",
     "googleapis": "^190.0.0",
     "helmet": "^8.3.0",
-    "redis": "^6.4.0"
+    "redis": "^6.4.0",
+    "yauzl": "3.4.0"
   }
 }

@@ -100,6 +100,10 @@ function makeFakeWriters() {
       holder = null
       return true
     },
+    async owner() {
+      calls.push({ op: 'owner' })
+      return holder
+    },
   }
 }
 
@@ -227,7 +231,8 @@ function makeFakeSheets({
       },
       async batchUpdate(params, options) {
         const requests = params?.requestBody?.requests ?? []
-        const isAuditOnlyPrepare = requests.length === 1 && requests[0]?.appendCells?.sheetId === sheetIdMap.audit
+        const isAuditOnlyPrepare = requests.length > 0
+          && requests.every(requests_ => requests_.appendCells?.sheetId === sheetIdMap.audit)
         if (!isAuditOnlyPrepare) {
           businessBatchCalls += 1
         }
@@ -1001,4 +1006,569 @@ test('R34: read-back mendeteksi status parsial, konten Data berubah, baris baru 
     assert.equal(writers.holder, `op-tamper-${scenario.name}`, `gate must remain frozen for: ${scenario.name}`)
     assert.equal(fake.businessWrites, 1)
   }
+})
+
+// --- Task 4: commitMany / inspectMany / writers.owner ---
+
+// Two independent store-SKU-batch groups in one store, so plans are not aliases.
+function twoGroupSource() {
+  return {
+    dataRows: [
+      DATA_HEADERS,
+      dataRow(),
+      dataRow({
+        ID: 'd2',
+        'Key D': 'event-2',
+        'Incomplete Date': '6/20/2024 12:24:00',
+        'QTY Incomplete': '2.5',
+        'Total Unrealized Sales': '20.50',
+      }),
+      dataRow({
+        ID: 'd4',
+        'Key D': 'event-4',
+        SKU: '0010452529',
+        'SKU Name': 'Artikel B',
+        'Invoice No': '00002',
+        'Key Unique': 'A492:0010452529:23-11-2026',
+      }),
+      dataRow({
+        ID: 'd5',
+        'Key D': 'event-5',
+        SKU: '0010452529',
+        'SKU Name': 'Artikel B',
+        'Invoice No': '00003',
+        'Key Unique': 'A492:0010452529:23-11-2026',
+      }),
+    ],
+    inputRows: [INPUT_HEADERS],
+  }
+}
+
+const GROUP_A = 'A492:0010452528:23-11-2026'
+const GROUP_B = 'A492:0010452529:23-11-2026'
+
+function planForGroup(exportId, index, source, groupId, overrides = {}) {
+  const parsed = parseBucketSource(source)
+  const groupRows = parsed.rows.filter(r => r.groupId === groupId)
+  const operationId = `${exportId}:${index}`
+  return planFromSource(operationId, source, {
+    groupId,
+    sourceVersion: sourceVersion(groupRows),
+    committedSourceVersion: sourceVersion(
+      groupRows.map(r => ({ ...r, sourceStatus: 'Done', downloadStatus: 'NO' })),
+    ),
+    sourceIds: groupRows.map(r => r.id),
+    dataRowIndexes: groupRows.map(r => r.rowIndex0),
+    inputCells: sampleInputCells(overrideInputCellsForGroup(groupId)),
+    ...overrides,
+  })
+}
+
+function overrideInputCellsForGroup(groupId) {
+  if (groupId === GROUP_A) return {}
+  const cells = {
+    0: GROUP_B,
+    5: '00002',
+    6: '0010452529',
+    7: 'Artikel B',
+  }
+  return cells
+}
+
+function createBatchHarness({ onBatchUpdate, onBatchGet } = {}) {
+  const config = readConfig(makeEnv())
+  const writers = makeFakeWriters()
+  const source = twoGroupSource()
+  const fake = makeFakeSheets({ source, onBatchUpdate, onBatchGet })
+  const exportId = '11111111-1111-4111-8111-111111111111'
+  const plans = [
+    planForGroup(exportId, 0, source, GROUP_A),
+    planForGroup(exportId, 1, source, GROUP_B),
+  ]
+  let preparedCalls = 0
+
+  const writer = createFeedbackWriter({
+    sheets: fake.sheets,
+    writers,
+    config,
+    now: () => Date.UTC(2026, 10, 28, 4, 0, 0),
+    randomId: () => 'unused',
+  })
+
+  return {
+    config,
+    writers,
+    source,
+    fake,
+    exportId,
+    plans,
+    writer,
+    get inputRows() {
+      return fake.tables.inputRows
+    },
+    get auditRows() {
+      return fake.tables.auditRows
+    },
+    get businessCalls() {
+      return fake.businessWrites
+    },
+    get preparedCalls() {
+      return preparedCalls
+    },
+    trackPrepare() {
+      preparedCalls += 1
+    },
+  }
+}
+
+test('commitMany writes both groups in exactly one business batch', async () => {
+  const h = createBatchHarness()
+  const result = await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => {
+      h.trackPrepare()
+      return h.plans
+    },
+  })
+
+  assert.equal(result.state, 'COMMITTED')
+  assert.equal(result.feedbacks.length, 2)
+  assert.deepEqual(result.feedbacks.map(f => f.id).sort(), [GROUP_A, GROUP_B].sort())
+  assert.equal(h.businessCalls, 1)
+  assert.equal(h.preparedCalls, 1)
+  assert.equal(h.inputRows.length, 3) // header + 2
+  assert.equal(h.auditRows.length, 3)
+  assert(h.auditRows.slice(1).every(row => row[9] === 'COMMITTED'))
+  assert.deepEqual(
+    h.auditRows.slice(1).map(row => row[0]).sort(),
+    [`${h.exportId}:0`, `${h.exportId}:1`].sort(),
+  )
+  assert.equal(h.writers.holder, null)
+
+  // One PREPARED batch (audit-only) + one business batch, no per-article loops.
+  const batchCalls = h.fake.calls.filter(c => c.op === 'spreadsheets.batchUpdate')
+  assert.equal(batchCalls.length, 2)
+  assert.equal(batchCalls[0].isAuditOnlyPrepare, true)
+  assert.equal(batchCalls[1].isAuditOnlyPrepare, false)
+  // 2 Input append + 2 groups*(2 rows)*2 status + 2 audit state = 12 subrequests in one call
+  assert.equal(batchCalls[1].params.requestBody.requests.length, 12)
+})
+
+test('bad second plan never appends journal or business data', async () => {
+  const h = createBatchHarness()
+  const badPlans = [...h.plans]
+  badPlans[1] = { ...badPlans[1], inputCells: ['invalid'] }
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => {
+        h.trackPrepare()
+        return badPlans
+      },
+    }),
+    { code: 'SERVICE_UNAVAILABLE' },
+  )
+
+  assert.equal(h.preparedCalls, 1)
+  assert.equal(h.businessCalls, 0)
+  assert.equal(h.inputRows.length, 1)
+  assert.equal(h.auditRows.length, 1)
+  assert.equal(h.writers.holder, null)
+})
+
+test('commitMany rejects plans sharing operationId/group/source rows and mismatched actor', async () => {
+  const cases = [
+    plans => { plans[1] = { ...plans[1], groupId: plans[0].groupId } },
+    plans => { plans[1] = { ...plans[1], sourceIds: [...plans[0].sourceIds] } },
+    plans => { plans[1] = { ...plans[1], dataRowIndexes: [...plans[0].dataRowIndexes] } },
+    plans => { plans[1] = { ...plans[1], actorId: 'u-b' } },
+    plans => { plans[1] = { ...plans[1], pic: '99999' } },
+    plans => { plans[1] = { ...plans[1], createdAt: '11/28/2026 10:00:00' } },
+  ]
+
+  for (const mutate of cases) {
+    const h = createBatchHarness()
+    const plans = h.plans.map(plan => ({ ...plan }))
+    mutate(plans)
+
+    await assert.rejects(
+      h.writer.commitMany({
+        operationId: h.exportId,
+        inspectCommitted: async () => null,
+        preparePlans: async () => plans,
+      }),
+      { code: 'SERVICE_UNAVAILABLE' },
+    )
+    assert.equal(h.businessCalls, 0)
+    assert.equal(h.inputRows.length, 1)
+    assert.equal(h.writers.holder, null)
+  }
+})
+
+test('commitMany validates every plan before journal writes and honours the group/row limits', async () => {
+  const h = createBatchHarness()
+  const tooMany = Array.from({ length: 101 }, (_, index) => {
+    const base = h.plans[0]
+    return {
+      ...base,
+      operationId: `${h.exportId}:${index}`,
+      groupId: `group-${index}`,
+      sourceIds: [`src-${index}`],
+      dataRowIndexes: [index + 1],
+      inputCells: sampleInputCells({ 0: `group-${index}` }),
+    }
+  })
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => tooMany,
+    }),
+    { code: 'BATCH_LIMIT_EXCEEDED' },
+  )
+  assert.equal(h.businessCalls, 0)
+  assert.equal(h.auditRows.length, 1)
+  assert.equal(h.writers.holder, null)
+
+  // 100 groups but >500 distinct Data rows rejects before PREPARED.
+  const h2 = createBatchHarness()
+  const manyRows = Array.from({ length: 100 }, (_, index) => ({
+    ...h2.plans[0],
+    operationId: `${h2.exportId}:${index}`,
+    groupId: `group-${index}`,
+    sourceIds: Array.from({ length: 6 }, (_, n) => `src-${index}-${n}`),
+    dataRowIndexes: Array.from({ length: 6 }, (_, n) => index * 6 + n + 1),
+    inputCells: sampleInputCells({ 0: `group-${index}` }),
+  }))
+  await assert.rejects(
+    h2.writer.commitMany({
+      operationId: h2.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => manyRows,
+    }),
+    { code: 'BATCH_LIMIT_EXCEEDED' },
+  )
+  assert.equal(h2.businessCalls, 0)
+  assert.equal(h2.auditRows.length, 1)
+})
+
+test('commitMany replay of fully committed rows releases the gate without new writes', async () => {
+  const h = createBatchHarness()
+  const first = await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => h.plans,
+  })
+  assert.equal(first.state, 'COMMITTED')
+  assert.equal(h.businessCalls, 1)
+
+  let inspectCalls = 0
+  let prepareCalled = false
+  const replay = await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async ({ tables }) => {
+      inspectCalls += 1
+      // Emulate service detecting the fully verified committed export.
+      assert(Array.isArray(tables.dataRows))
+      return { feedbacks: [{ id: GROUP_A }, { id: GROUP_B }], articleCount: 2 }
+    },
+    preparePlans: async () => {
+      prepareCalled = true
+      return h.plans
+    },
+  })
+
+  assert.equal(inspectCalls, 1)
+  assert.equal(prepareCalled, false)
+  assert.equal(replay.state, 'COMMITTED')
+  assert.deepEqual(replay.feedbacks.map(f => f.id), [GROUP_A, GROUP_B])
+  assert.equal(h.businessCalls, 1)
+  assert.equal(h.inputRows.length, 3)
+  assert.equal(h.writers.holder, null)
+})
+
+test('commitMany never retries when the same export has prior unresolved entries', async () => {
+  const h = createBatchHarness()
+  const stale = planFromSource(`${h.exportId}:0`, h.source, {
+    groupId: GROUP_A,
+    sourceIds: parseBucketSource(h.source).rows.filter(r => r.groupId === GROUP_A).map(r => r.id),
+    dataRowIndexes: parseBucketSource(h.source).rows.filter(r => r.groupId === GROUP_A).map(r => r.rowIndex0),
+  })
+  h.fake.tables.auditRows.push(auditRowFor(stale, 'PREPARED'))
+
+  let prepareCalled = false
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => {
+        prepareCalled = true
+        return h.plans
+      },
+    }),
+    // Journal has an unresolved PREPARED sibling for this export -> write unconfirmed.
+    error => error.code === 'WRITE_UNCONFIRMED' || error.code === 'WRITE_BUSY',
+  )
+  assert.equal(prepareCalled, false)
+  assert.equal(h.businessCalls, 0)
+  assert.equal(h.inputRows.length, 1)
+})
+
+test('commit (single) keeps the legacy return shape through the shared engine', async () => {
+  const config = readConfig(makeEnv())
+  const writers = makeFakeWriters()
+  const source = rawSource()
+  const fake = makeFakeSheets({ source })
+  const writer = createFeedbackWriter({
+    sheets: fake.sheets,
+    writers,
+    config,
+    now: () => Date.UTC(2026, 10, 28, 5, 0, 0),
+    randomId: () => 'op-legacy',
+  })
+
+  const result = await writer.commit(async ({ operationId }) => planFromSource(operationId, source))
+  assert.equal(result.operationId, 'op-legacy')
+  assert.equal(result.state, 'COMMITTED')
+  assert.equal(result.auditRowIndex0, 1)
+  assert.equal(result.feedback.id, GROUP_A)
+  assert.equal(result.fetchedAt, '2026-11-28T05:00:00.000Z')
+  assert.deepEqual(
+    Object.keys(result).sort(),
+    ['auditRowIndex0', 'businessTimezone', 'feedback', 'fetchedAt', 'operationId', 'state'],
+  )
+  assert.equal(writers.holder, null)
+})
+
+test('inspectMany reports COMMITTED only after exact source/Input/Audit reconstruction', async () => {
+  const h = createBatchHarness()
+  await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => h.plans,
+  })
+
+  const snapshot = {
+    id: h.exportId,
+    actorId: 'u-a',
+    storeCode: 'A492',
+    articles: h.plans.map(plan => ({ id: plan.groupId, sourceVersion: plan.sourceVersion })),
+  }
+
+  const committed = await h.writer.inspectMany({ snapshot })
+  assert.deepEqual(committed, { state: 'COMMITTED', articleCount: 2, committedCount: 2 })
+
+  // Gate was released: no owner and not unresolved.
+  const owner = await h.writers.owner()
+  assert.equal(owner, null)
+
+  // Tamper stored statuses -> reconstruction fails -> UNCONFIRMED.
+  h.fake.tables.dataRows[1][13] = 'Not Done'
+  const tampered = await h.writer.inspectMany({ snapshot })
+  assert.equal(tampered.state, 'UNCONFIRMED')
+  assert.equal(tampered.committedCount, 1)
+})
+
+test('inspectMany reports NOT_COMMITTED with no owner and no entries, UNCONFIRMED when owner matches', async () => {
+  const h = createBatchHarness()
+  const snapshot = {
+    id: h.exportId,
+    actorId: 'u-a',
+    storeCode: 'A492',
+    articles: h.plans.map(plan => ({ id: plan.groupId, sourceVersion: plan.sourceVersion })),
+  }
+
+  assert.deepEqual(await h.writer.inspectMany({ snapshot }), {
+    state: 'NOT_COMMITTED',
+    articleCount: 2,
+    committedCount: 0,
+  })
+
+  await h.writers.acquire(h.exportId)
+  assert.deepEqual(await h.writer.inspectMany({ snapshot }), {
+    state: 'UNCONFIRMED',
+    articleCount: 2,
+    committedCount: 0,
+  })
+})
+
+test('inspectMany is read-only: no gate acquire/release, no writes, and no audit mutation', async () => {
+  const h = createBatchHarness()
+  await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => h.plans,
+  })
+  const auditBefore = h.auditRows.map(row => [...row])
+  const writerCallsBefore = h.writers.calls.length
+  const businessBefore = h.businessCalls
+
+  await h.writer.inspectMany({
+    snapshot: {
+      id: h.exportId,
+      actorId: 'u-a',
+      storeCode: 'A492',
+      articles: h.plans.map(plan => ({ id: plan.groupId, sourceVersion: plan.sourceVersion })),
+    },
+  })
+
+  const newWrites = h.writers.calls.slice(writerCallsBefore).map(call => call.op)
+  assert.deepEqual(newWrites, ['owner'])
+  assert.equal(h.businessCalls, businessBefore)
+  assert.deepEqual(h.auditRows, auditBefore)
+})
+
+test('commitMany: PREPARED append timeout freezes gate, no business write', async () => {
+  const h = createBatchHarness({
+    onBatchUpdate({ isAuditOnlyPrepare }) {
+      if (isAuditOnlyPrepare) throw new Error('ETIMEDOUT')
+    },
+  })
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => h.plans,
+    }),
+    { code: 'WRITE_UNCONFIRMED' },
+  )
+  assert.equal(h.businessCalls, 0)
+  assert.equal(h.inputRows.length, 1)
+  assert.equal(h.writers.holder, h.exportId)
+})
+
+test('commitMany: read-back mismatch in one group keeps gate and reports WRITE_UNCONFIRMED', async () => {
+  const h = createBatchHarness({
+    onBatchGet({ params, tables }) {
+      const cloned = {
+        dataRows: tables.dataRows.map(r => [...r]),
+        inputRows: tables.inputRows.map(r => [...r]),
+        auditRows: tables.auditRows.map(r => [...r]),
+      }
+      // Second group's Input row has wrong PIC.
+      const secondInput = cloned.inputRows.find(row => row[0] === GROUP_B)
+      if (!secondInput) {
+        // Pre-write inspection read: no data yet.
+        return { data: { valueRanges: params.ranges.map(range => ({ range, values: [] })) } }
+      }
+      secondInput[18] = '99999'
+      return {
+        data: {
+          valueRanges: [
+            { range: params.ranges[0], values: cloned.dataRows },
+            { range: params.ranges[1], values: cloned.inputRows },
+            { range: params.ranges[2], values: cloned.auditRows },
+          ],
+        },
+      }
+    },
+  })
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => h.plans,
+    }),
+    { code: 'WRITE_UNCONFIRMED' },
+  )
+  assert.equal(h.businessCalls, 1)
+  assert.equal(h.writers.holder, h.exportId)
+})
+
+test('commitMany: one audit left PREPARED after business batch -> WRITE_UNCONFIRMED, gate held', async () => {
+  const h = createBatchHarness({
+    onBatchUpdate({ isAuditOnlyPrepare, apply, tables }) {
+      apply()
+      if (!isAuditOnlyPrepare) {
+        // Drop the second audit state update.
+        tables.auditRows[2][9] = 'PREPARED'
+      }
+      return { data: {} }
+    },
+  })
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => h.plans,
+    }),
+    { code: 'WRITE_UNCONFIRMED' },
+  )
+  assert.equal(h.writers.holder, h.exportId)
+})
+
+test('commitMany: same export two concurrent confirms -> exactly one wins, other WRITE_BUSY', async () => {
+  const h = createBatchHarness()
+  const run = () => h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => h.plans.map(plan => ({ ...plan })),
+  })
+
+  const [first, second] = await Promise.allSettled([run(), run()])
+  const fulfilled = [first, second].filter(r => r.status === 'fulfilled')
+  const rejected = [first, second].filter(r => r.status === 'rejected')
+  assert.equal(fulfilled.length, 1)
+  assert.equal(rejected.length, 1)
+  assert.equal(rejected[0].reason.code, 'WRITE_BUSY')
+  assert.equal(h.businessCalls, 1)
+  assert.equal(h.auditRows.length, 3)
+})
+
+test('commitMany: batch shares the single global gate with online submit', async () => {
+  const h = createBatchHarness()
+  let onlineCalled = false
+
+  await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => h.plans,
+  })
+
+  // Simulate an in-flight online submit holding the gate.
+  await h.writers.acquire('online-op')
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: '22222222-2222-4222-8222-222222222222',
+      inspectCommitted: async () => null,
+      preparePlans: async () => {
+        onlineCalled = true
+        return h.plans
+      },
+    }),
+    { code: 'WRITE_BUSY' },
+  )
+  assert.equal(onlineCalled, false)
+  assert.equal(h.writers.holder, 'online-op')
+})
+
+test('commitMany: 100 groups / 500 source rows boundary passes the preflight limit (fails later on missing rows, not BATCH_LIMIT_EXCEEDED)', async () => {
+  const h = createBatchHarness()
+  const plans = Array.from({ length: 100 }, (_, index) => ({
+    ...h.plans[0],
+    operationId: `${h.exportId}:${index}`,
+    groupId: `group-${index}`,
+    sourceIds: Array.from({ length: 5 }, (_, n) => `src-${index}-${n}`),
+    dataRowIndexes: Array.from({ length: 5 }, (_, n) => index * 5 + n + 1),
+    inputCells: sampleInputCells({ 0: `group-${index}` }),
+  }))
+
+  await assert.rejects(
+    h.writer.commitMany({
+      operationId: h.exportId,
+      inspectCommitted: async () => null,
+      preparePlans: async () => plans,
+    }),
+    error => error.code !== 'BATCH_LIMIT_EXCEEDED',
+  )
+  // Preflight accepted the batch, so the single business batch was attempted.
+  assert.equal(h.businessCalls, 1)
 })

@@ -12,7 +12,8 @@
     "test:auth": "node --test test/session.test.ts",
     "test:articles": "node --test test/articles.test.ts",
     "test:feedback": "node --test test/feedback.test.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:feedback-import": "node --test test/feedback-import.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

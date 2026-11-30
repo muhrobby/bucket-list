@@ -10,6 +10,8 @@ import { fault } from '../src/errors.js'
 import { rawSource } from './bucket-fixtures.js'
 import { makeEnv, makeMaster, makeSessions } from './helpers.js'
 
+const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Feedback-Result'
+
 async function startServer(t, app) {
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -232,7 +234,7 @@ test('CORS, rate limit read-account 429 + Retry-After, kegagalan auth/Redis, loa
   })
   assert.equal(corsOk.status, 200)
   assert.equal(corsOk.headers.get('access-control-allow-origin'), 'http://localhost:5173')
-  assert.equal(corsOk.headers.get('access-control-expose-headers'), 'Retry-After')
+  assert.equal(corsOk.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
   assert.match(corsOk.headers.get('vary') ?? '', /Origin/i)
   assert.equal(loaderCalls, 1)
 
@@ -253,7 +255,7 @@ test('CORS, rate limit read-account 429 + Retry-After, kegagalan auth/Redis, loa
   })
   assert.equal(limited.status, 429)
   assert.equal(limited.headers.get('retry-after'), '37')
-  assert.equal(limited.headers.get('access-control-expose-headers'), 'Retry-After')
+  assert.equal(limited.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
   assert.equal(limited.headers.get('cache-control'), 'no-store')
   assertErrorBody(await limited.json(), 'RATE_LIMITED')
   assert.equal(loaderCalls, 1)
