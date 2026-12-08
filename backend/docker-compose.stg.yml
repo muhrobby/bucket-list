@@ -10,17 +10,18 @@ services:
     init: true
     stop_grace_period: 30s
     env_file:
-      - path: ./.env
-        required: false
+      - .env
     environment:
       NODE_ENV: production
       HOST: "0.0.0.0"
       PORT: "3315"
       REDIS_NAMESPACE: bucket-list:stg:v1
+      REDIS_URL: redis://redis-stg:6379
+      REDIS_ALLOW_INSECURE_INTERNAL: "true"
       NODE_OPTIONS: "--max-old-space-size=256"
     ports:
       - "3315:3315"
-    mem_limit: 384m
+    mem_limit: 512m
     cpus: "0.50"
     logging:
       driver: json-file
@@ -34,8 +35,31 @@ services:
       retries: 3
       start_period: 30s
     networks:
-      - dokploy-network
+      - stg-internal
+
+  redis-stg:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-stg-data:/data
+    mem_limit: 160m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - stg-internal
+
+volumes:
+  redis-stg-data:
 
 networks:
-  dokploy-network:
-    external: true
+  stg-internal:
+    driver: bridge
