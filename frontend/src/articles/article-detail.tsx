@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/table"
 
 export type ArticleDetailProps = {
-  data: ArticleDetailResponse
+  data: Pick<ArticleDetailResponse, "article" | "lines">
   onBack: () => void
   headingRef?: RefObject<HTMLHeadingElement | null>
   action?: ReactNode

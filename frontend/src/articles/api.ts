@@ -95,14 +95,14 @@ function isArticleStatus(value: unknown): value is ArticleStatus {
   return value === "PENDING" || value === "DONE" || value === "REVIEW"
 }
 
-function isIsoTimestamp(value: unknown): value is string {
+export function isIsoTimestamp(value: unknown): value is string {
   if (typeof value !== "string" || !ISO_TIMESTAMP_PATTERN.test(value)) {
     return false
   }
   return !Number.isNaN(Date.parse(value))
 }
 
-function parseArticleSummary(value: unknown): ArticleSummary {
+export function parseArticleSummary(value: unknown): ArticleSummary {
   if (!isRecord(value)) {
     throw invalidResponse()
   }
@@ -152,7 +152,7 @@ function parseArticleSummary(value: unknown): ArticleSummary {
   }
 }
 
-function parseArticleLine(value: unknown): ArticleLine {
+export function parseArticleLine(value: unknown): ArticleLine {
   if (!isRecord(value)) {
     throw invalidResponse()
   }

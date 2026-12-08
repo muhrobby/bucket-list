@@ -272,7 +272,7 @@ export function buildInputCells({ group, rows, normalized, principal, createdAt 
   ]
 }
 
-function toFeedbackView(record) {
+export function toFeedbackView(record) {
   if (!record) return null
   return {
     id: record.id,

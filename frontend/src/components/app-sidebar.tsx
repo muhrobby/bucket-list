@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LogOutIcon, PackageIcon, StoreIcon, UserIcon } from "lucide-react"
+import { ActivityIcon, LogOutIcon, PackageIcon, StoreIcon, UserIcon } from "lucide-react"
 import { useAuth } from "@/auth/auth-provider"
 import {
   Sidebar,
@@ -19,11 +19,15 @@ import {
 
 export type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   onShowList?: () => void
+  activePage?: "articles" | "monitoring"
+  onShowMonitoring?: () => void
   onLogout?: () => void
 }
 
 export function AppSidebar({
   onShowList,
+  activePage = "articles",
+  onShowMonitoring,
   onLogout,
   ...props
 }: AppSidebarProps) {
@@ -46,6 +50,11 @@ export function AppSidebar({
       return
     }
     void logout()
+  }
+
+  function handleShowMonitoring() {
+    onShowMonitoring?.()
+    if (isMobile) setOpenMobile(false)
   }
 
   return (
@@ -82,7 +91,8 @@ export function AppSidebar({
               <SidebarMenuItem>
                 <SidebarMenuButton
                   type="button"
-                  isActive
+                  isActive={activePage === "articles"}
+                  aria-current={activePage === "articles" ? "page" : undefined}
                   tooltip="Bucket Artikel"
                   className="rounded-full"
                   onClick={handleShowList}
@@ -91,6 +101,21 @@ export function AppSidebar({
                   <span>Bucket Artikel</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              {onShowMonitoring && (user?.roleId === "1" || user?.roleId === "2") ? (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    type="button"
+                    isActive={activePage === "monitoring"}
+                    aria-current={activePage === "monitoring" ? "page" : undefined}
+                    tooltip="Monitoring Batch"
+                    className="rounded-full"
+                    onClick={handleShowMonitoring}
+                  >
+                    <ActivityIcon aria-hidden="true" />
+                    <span>Monitoring Batch</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ) : null}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
