@@ -558,6 +558,7 @@ export function createSessionClient(options: {
   async function get(path: string, signal?: AbortSignal): Promise<unknown> {
     const allowed =
       path === "/feedback-options" ||
+      /^\/monitoring\/(?:summary|articles(?:\/(?!\.{1,2}(?:\?|$))[^/?#\\]+)?)(?:\?[^#]*)?$/.test(path) ||
       (/^\/articles(?:\?|\/|$)/.test(path) && !path.includes("#"))
     if (!allowed) {
       throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")

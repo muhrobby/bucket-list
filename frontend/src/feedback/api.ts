@@ -210,7 +210,7 @@ export function parseFeedbackOptions(value: unknown): FeedbackOptionsResponse {
   }
 }
 
-function parseFeedbackView(value: unknown): FeedbackView {
+export function parseFeedbackView(value: unknown): FeedbackView {
   if (!isRecord(value)) {
     throw invalidResultResponse()
   }

@@ -105,7 +105,8 @@ function validTimestamp(value) {
   )
 }
 
-function validBatch(value) {
+export function validBatch(value) {
+  if (typeof value !== 'string') return false
   const match = BATCH_PATTERN.exec(value)
   if (!match) return false
   const [day, month, year] = match.slice(1).map(Number)

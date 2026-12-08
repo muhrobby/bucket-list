@@ -12,6 +12,7 @@ import { createFeedbackOptionsLoader } from './feedback-options.js'
 import { createFeedbackWriter } from './feedback-writer.js'
 import { createFeedbackService } from './feedback.js'
 import { createMasterLoader } from './master.js'
+import { createMonitoringService } from './monitoring.js'
 import { createRedisClient, createRedisServices } from './redis.js'
 
 const SHUTDOWN_TIMEOUT_MS = 10_000
@@ -97,6 +98,7 @@ async function start() {
     load: loadFreshFeedbackOptions,
   })
   const articles = createArticleService({ loadBucketSource })
+  const monitoring = createMonitoringService({ loadBucketSource })
   const feedbackWriter = createFeedbackWriter({
     sheets: bucketSheets,
     writers,
@@ -125,7 +127,7 @@ async function start() {
     nikMaxLength: config.nikMaxLength,
     passwordMaxLength: config.passwordMaxLength,
   })
-  const app = createApp({ config, auth, limiter, articles, feedback, feedbackImport })
+  const app = createApp({ config, auth, limiter, articles, feedback, feedbackImport, monitoring })
 
   const server = app.listen(config.port, config.host)
   try {
