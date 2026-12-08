@@ -10,7 +10,8 @@ services:
     init: true
     stop_grace_period: 30s
     env_file:
-      - .env
+      - path: ./.env
+        required: false
     environment:
       NODE_ENV: production
       HOST: "0.0.0.0"
@@ -35,7 +36,7 @@ services:
       retries: 3
       start_period: 30s
     networks:
-      - stg-internal
+      - dokploy-network
 
   redis-stg:
     image: redis:7-alpine
@@ -55,11 +56,11 @@ services:
       timeout: 3s
       retries: 5
     networks:
-      - stg-internal
+      - dokploy-network
 
 volumes:
   redis-stg-data:
 
 networks:
-  stg-internal:
-    driver: bridge
+  dokploy-network:
+    external: true
