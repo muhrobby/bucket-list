@@ -37,8 +37,8 @@ export function summaryPath(batch?: string): string {
     : "/monitoring/summary?" + new URLSearchParams({ batch })
 }
 
-export function storeArticlesPath(batch: string, storeCode: string, page: number): string {
-  return "/monitoring/articles?" + new URLSearchParams({ batch, storeCode, page: String(page) })
+export function storeArticlesPath(batch: string, storeCode: string, page: number, status = "ALL"): string {
+  return "/monitoring/articles?" + new URLSearchParams({ batch, storeCode, page: String(page), status })
 }
 
 export function monitoringDetailPath(batch: string, storeCode: string, id: string): string {

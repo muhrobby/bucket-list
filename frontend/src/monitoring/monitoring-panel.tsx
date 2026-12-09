@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeftIcon, RefreshCwIcon } from "lucide-react"
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, RefreshCwIcon, RotateCcwIcon } from "lucide-react"
 import { ARTICLE_STATUS_LABELS } from "@/articles/api"
 import { ArticleDetail } from "@/articles/article-detail"
 import { useAuth } from "@/auth/auth-provider"
 import { SessionError } from "@/auth/session"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { FeedbackResult } from "@/feedback/feedback-result"
-import { NativeSelect } from "@/components/ui/native-select"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import {
@@ -23,7 +26,7 @@ import {
   type MonitoringSummary,
 } from "./api"
 
-type Selection = { batch: string | undefined; storeCode: string | null; page: number; articleId: string | null }
+type Selection = { batch: string | undefined; storeCode: string | null; page: number; status: "ALL" | "DONE" | "PENDING"; articleId: string | null }
 type Payload =
   | { kind: "summary"; data: MonitoringSummary }
   | { kind: "list"; data: MonitoringList }
@@ -32,7 +35,7 @@ type Result = { key: string; payload?: Payload; error?: unknown }
 
 export function MonitoringPanel() {
   const { get } = useAuth()
-  const [selection, setSelection] = useState<Selection>({ batch: undefined, storeCode: null, page: 1, articleId: null })
+  const [selection, setSelection] = useState<Selection>({ batch: undefined, storeCode: null, page: 1, status: "ALL", articleId: null })
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<Result | null>(null)
   const [batches, setBatches] = useState<string[]>([])
@@ -43,7 +46,7 @@ export function MonitoringPanel() {
   const path = kind === "summary"
     ? summaryPath(batch)
     : kind === "list"
-      ? storeArticlesPath(batch ?? "", selection.storeCode ?? "", selection.page)
+      ? storeArticlesPath(batch ?? "", selection.storeCode ?? "", selection.page, selection.status)
       : monitoringDetailPath(batch ?? "", selection.storeCode ?? "", selection.articleId ?? "")
   const key = JSON.stringify([path, revision])
   const current = result?.key === key ? result : null
@@ -89,16 +92,6 @@ export function MonitoringPanel() {
           <h1 id="monitoring-heading" ref={headingRef} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
             {kind === "detail" ? "Detail Artikel Monitoring" : "Monitoring Batch"}
           </h1>
-          {kind !== "detail" ? (
-            <label className="flex flex-col gap-1 text-sm" htmlFor="monitoring-batch">
-              Batch
-              <NativeSelect id="monitoring-batch" value={batch ?? ""} onChange={(event) => navigate({ batch: event.target.value || undefined, storeCode: null, page: 1, articleId: null })}>
-                <option value="" disabled>{batches.length ? "Pilih batch" : "Memuat batch…"}</option>
-                {batch && !batches.includes(batch) ? <option value={batch}>{batch}</option> : null}
-                {batches.map((item) => <option key={item} value={item}>{item}</option>)}
-              </NativeSelect>
-            </label>
-          ) : null}
         </div>
         <Button type="button" variant="outline" className="rounded-full" onClick={refresh}>
           <RefreshCwIcon data-icon="inline-start" aria-hidden="true" /> Muat Ulang
@@ -109,29 +102,65 @@ export function MonitoringPanel() {
       {!current ? <div role="status" className="flex items-center gap-3 py-8"><Spinner /> Memuat data monitoring…</div> : null}
       {error ? <Alert variant="destructive" role="alert"><AlertTitle>Data monitoring gagal dimuat</AlertTitle><AlertDescription>{error.message}{error.status === 429 && error.retryAfterSeconds ? ` Coba lagi dalam ${error.retryAfterSeconds} detik.` : ""}</AlertDescription></Alert> : null}
 
-      {payload?.kind === "summary" ? payload.data.activeBatch === null ? (
-        <p>Belum ada batch.</p>
-      ) : payload.data.stores.length === 0 ? (
-        <p>Tidak ada artikel pada batch ini.</p>
-      ) : (
-        <Table>
-          <TableHeader><TableRow><TableHead>Toko</TableHead><TableHead>Total Artikel</TableHead><TableHead>Selesai</TableHead><TableHead>Belum Feedback</TableHead><TableHead>Perlu Review</TableHead><TableHead>Progres</TableHead></TableRow></TableHeader>
-          <TableBody>{payload.data.stores.map((store) => <TableRow key={store.storeCode}>
-            <TableCell><Button type="button" variant="link" className="h-auto rounded-full p-0" onClick={() => navigate({ batch: payload.data.activeBatch ?? undefined, storeCode: store.storeCode, page: 1, articleId: null })}>{store.storeName.trim() ? `${store.storeName} (${store.storeCode})` : store.storeCode}</Button></TableCell>
-            <TableCell>{store.total}</TableCell><TableCell>{store.done}</TableCell><TableCell>{store.pending}</TableCell><TableCell>{store.review}</TableCell><TableCell>{formatProgress(store.done, store.total)}</TableCell>
-          </TableRow>)}</TableBody>
-        </Table>
+      {payload?.kind === "summary" ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Ringkasan per Toko</CardTitle>
+            <CardDescription>Pilih batch untuk melihat progres, lalu buka toko untuk daftar artikelnya.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <FieldGroup className="grid grid-cols-1 gap-3 sm:max-w-sm">
+              <Field>
+                <FieldLabel htmlFor="monitoring-batch">Batch</FieldLabel>
+                <Select items={batches.map((item) => ({ value: item, label: item }))} value={batch ?? payload.data.activeBatch ?? ""} onValueChange={(value) => { if (value !== null) navigate({ batch: value, storeCode: null, page: 1, status: "ALL", articleId: null }) }}>
+                  <SelectTrigger id="monitoring-batch" className="w-full"><SelectValue placeholder={batches.length ? "Pilih batch" : "Memuat batch…"} /></SelectTrigger>
+                  <SelectContent><SelectGroup>{batches.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent>
+                </Select>
+              </Field>
+            </FieldGroup>
+            {payload.data.activeBatch === null ? <Empty><EmptyHeader><EmptyTitle>Belum ada batch</EmptyTitle><EmptyDescription>Belum ada data monitoring untuk ditampilkan.</EmptyDescription></EmptyHeader></Empty> : payload.data.stores.length === 0 ? <Empty><EmptyHeader><EmptyTitle>Tidak ada artikel</EmptyTitle><EmptyDescription>Batch ini belum memiliki artikel monitoring.</EmptyDescription></EmptyHeader></Empty> : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader><TableRow><TableHead>Toko</TableHead><TableHead className="text-right">Total Artikel</TableHead><TableHead className="text-right">Selesai</TableHead><TableHead className="text-right">Belum Feedback</TableHead><TableHead className="text-right">Progres</TableHead></TableRow></TableHeader>
+                  <TableBody>{payload.data.stores.map((store) => <TableRow key={store.storeCode}>
+                    <TableCell><Button type="button" variant="link" className="h-auto rounded-full p-0" onClick={() => navigate({ batch: payload.data.activeBatch ?? undefined, storeCode: store.storeCode, page: 1, status: "ALL", articleId: null })}>{store.storeName.trim() ? `${store.storeName} (${store.storeCode})` : store.storeCode}</Button></TableCell>
+                    <TableCell className="text-right tabular-nums">{store.total}</TableCell><TableCell className="text-right tabular-nums">{store.done}</TableCell><TableCell className="text-right tabular-nums">{store.pending + store.review}</TableCell><TableCell className="text-right tabular-nums">{formatProgress(store.done, store.total)}</TableCell>
+                  </TableRow>)}</TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       ) : null}
 
-      {payload?.kind === "list" ? <div className="flex flex-col gap-3">
-        <p>{payload.data.items[0]?.storeCode} • {batch}</p>
-        <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => navigate({ batch, storeCode: null, page: 1, articleId: null })}><ArrowLeftIcon data-icon="inline-start" aria-hidden="true" /> Kembali ke Ringkasan</Button>
-        {payload.data.items.length ? <Table><TableHeader><TableRow><TableHead>SKU</TableHead><TableHead>Nama Artikel</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>{payload.data.items.map((item) => <TableRow key={item.id}><TableCell><Button type="button" variant="link" className="h-auto rounded-full p-0" onClick={() => navigate({ ...selection, batch: batch ?? undefined, articleId: item.id })}>{item.sku}</Button></TableCell><TableCell>{item.skuName.trim() || "-"}</TableCell><TableCell>{ARTICLE_STATUS_LABELS[item.status]}</TableCell></TableRow>)}</TableBody></Table> : <p>Tidak ada artikel pada halaman ini.</p>}
-        <div className="flex items-center gap-2"><Button type="button" variant="outline" className="rounded-full" disabled={selection.page <= 1} onClick={() => navigate({ ...selection, page: selection.page - 1 })}>Sebelumnya</Button><span>Halaman {selection.page}</span><Button type="button" variant="outline" className="rounded-full" disabled={selection.page * payload.data.pageSize >= payload.data.total || selection.page >= 100000} onClick={() => navigate({ ...selection, page: selection.page + 1 })}>Berikutnya</Button></div>
-      </div> : null}
+      {payload?.kind === "list" ? <Card>
+        <CardHeader>
+          <CardTitle>Daftar Artikel Toko</CardTitle>
+          <CardDescription>{selection.storeCode} • {batch}. Filter daftar berdasarkan status feedback.</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <FieldGroup className="grid grid-cols-1 gap-3 sm:max-w-sm">
+              <Field>
+                <FieldLabel htmlFor="monitoring-status">Status feedback</FieldLabel>
+                <Select items={[{ value: "ALL", label: "Semua Status" }, { value: "DONE", label: "Selesai" }, { value: "PENDING", label: "Belum Feedback" }]} value={selection.status} onValueChange={(value) => { if (value === "ALL" || value === "DONE" || value === "PENDING") navigate({ ...selection, status: value, page: 1 }) }}>
+                  <SelectTrigger id="monitoring-status" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectGroup><SelectItem value="ALL">Semua Status</SelectItem><SelectItem value="DONE">Selesai</SelectItem><SelectItem value="PENDING">Belum Feedback</SelectItem></SelectGroup></SelectContent>
+                </Select>
+              </Field>
+            </FieldGroup>
+            <Button type="button" variant="outline" className="rounded-full" onClick={() => navigate({ ...selection, batch: batch ?? undefined, storeCode: null, page: 1, status: "ALL", articleId: null })}><ArrowLeftIcon data-icon="inline-start" aria-hidden="true" /> Ringkasan</Button>
+          </div>
+          {payload.data.items.length ? <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>SKU</TableHead><TableHead>Nama Artikel</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>{payload.data.items.map((item) => <TableRow key={item.id}><TableCell><Button type="button" variant="link" className="h-auto rounded-full p-0 font-mono" onClick={() => navigate({ ...selection, batch: batch ?? undefined, articleId: item.id })}>{item.sku}</Button></TableCell><TableCell className="min-w-44 whitespace-normal">{item.skuName.trim() || "-"}</TableCell><TableCell>{ARTICLE_STATUS_LABELS[item.status === "REVIEW" ? "PENDING" : item.status]}</TableCell></TableRow>)}</TableBody></Table></div> : <Empty><EmptyHeader><EmptyTitle>Tidak ada artikel</EmptyTitle><EmptyDescription>{selection.status === "ALL" ? "Toko ini belum memiliki artikel pada batch tersebut." : `Tidak ada artikel dengan status ${selection.status === "DONE" ? "Selesai" : "Belum Feedback"}.`}</EmptyDescription></EmptyHeader><Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => navigate({ ...selection, status: "ALL", page: 1 })}><RotateCcwIcon data-icon="inline-start" aria-hidden="true" /> Reset Filter</Button></Empty>}
+          <div className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
+            <p className="text-sm text-muted-foreground">Menampilkan halaman <span className="font-medium text-foreground">{selection.page}</span> dari <span className="font-medium text-foreground">{Math.max(1, Math.ceil(payload.data.total / payload.data.pageSize))}</span> ({payload.data.total} artikel)</p>
+            <div className="flex items-center gap-2"><Button type="button" variant="outline" size="sm" className="rounded-full" disabled={selection.page <= 1} onClick={() => navigate({ ...selection, page: selection.page - 1 })}><ChevronLeftIcon data-icon="inline-start" aria-hidden="true" /> Sebelumnya</Button><Button type="button" variant="outline" size="sm" className="rounded-full" disabled={selection.page * payload.data.pageSize >= payload.data.total || selection.page >= 100000} onClick={() => navigate({ ...selection, page: selection.page + 1 })}>Berikutnya <ChevronRightIcon data-icon="inline-end" aria-hidden="true" /></Button></div>
+          </div>
+        </CardContent>
+      </Card> : null}
 
-      {kind === "list" && !payload ? <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => navigate({ batch, storeCode: null, page: 1, articleId: null })}>Kembali ke Ringkasan</Button> : null}
-      {payload?.kind === "detail" ? <div className="flex flex-col gap-4"><ArticleDetail data={payload.data} onBack={() => navigate({ ...selection, articleId: null })} />{payload.data.feedback ? <FeedbackResult feedback={payload.data.feedback} articleStatus={payload.data.article.status} /> : <p>Belum ada feedback tersimpan.</p>}</div> : null}
+      {kind === "list" && !payload ? <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => navigate({ batch, storeCode: null, page: 1, status: "ALL", articleId: null })}>Kembali ke Ringkasan</Button> : null}
+      {payload?.kind === "detail" ? <div className="flex flex-col gap-4"><ArticleDetail data={{ ...payload.data, article: { ...payload.data.article, status: payload.data.article.status === "REVIEW" ? "PENDING" : payload.data.article.status } }} onBack={() => navigate({ ...selection, articleId: null })} />{payload.data.feedback ? <FeedbackResult feedback={payload.data.feedback} articleStatus={payload.data.article.status === "REVIEW" ? "PENDING" : payload.data.article.status} /> : <p>Belum ada feedback tersimpan.</p>}</div> : null}
       {kind === "detail" && !payload ? <Button type="button" variant="outline" className="w-fit rounded-full" onClick={() => navigate({ ...selection, articleId: null })}>Kembali ke Daftar</Button> : null}
     </section>
   )

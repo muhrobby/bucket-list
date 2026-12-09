@@ -5,7 +5,7 @@ import { toFeedbackView } from './feedback.js'
 
 export function parseMonitoringQuery(kind, query) {
   const keys = kind === 'summary' ? ['batch']
-    : kind === 'list' ? ['batch', 'storeCode', 'page', 'pageSize'] : ['batch', 'storeCode']
+    : kind === 'list' ? ['batch', 'storeCode', 'status', 'page', 'pageSize'] : ['batch', 'storeCode']
   if (!query || typeof query !== 'object' || Array.isArray(query)) throw fault('INVALID_REQUEST')
   for (const [key, value] of Object.entries(query)) {
     if (!keys.includes(key) || typeof value !== 'string' || value === '') throw fault('INVALID_REQUEST')
@@ -16,7 +16,9 @@ export function parseMonitoringQuery(kind, query) {
   if (typeof storeCode !== 'string' || !storeCode.trim() || storeCode.length > 256) throw fault('INVALID_REQUEST')
   if (kind === 'detail') return { batch, storeCode }
   const { page, pageSize } = parseArticleQuery({ page: query.page ?? '1', pageSize: query.pageSize ?? '20' })
-  return { batch, storeCode, page, pageSize }
+  const status = query.status ?? 'ALL'
+  if (!['ALL', 'DONE', 'PENDING'].includes(status)) throw fault('INVALID_REQUEST')
+  return { batch, storeCode, status, page, pageSize }
 }
 
 const statusKey = { DONE: 'done', PENDING: 'pending', REVIEW: 'review' }
@@ -47,9 +49,9 @@ export function createMonitoringService({ loadBucketSource }) {
       const stores = Array.from(byStore.values()).sort((a, b) => a.storeCode < b.storeCode ? -1 : a.storeCode > b.storeCode ? 1 : 0)
       return { batches, activeBatch, stores, ...meta }
     },
-    async list({ batch, storeCode, page, pageSize }) {
+    async list({ batch, storeCode, status = 'ALL', page, pageSize }) {
       const { groups, meta } = await read()
-      const items = groups.map(group => group.summary).filter(item => item.batch === batch && item.storeCode === storeCode)
+      const items = groups.map(group => group.summary).filter(item => item.batch === batch && item.storeCode === storeCode && (status === 'ALL' || item.status === status || (status === 'PENDING' && item.status === 'REVIEW')))
       const start = (page - 1) * pageSize
       return { items: items.slice(start, start + pageSize), page, pageSize, total: items.length, ...meta }
     },

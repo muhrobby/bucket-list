@@ -35,6 +35,7 @@ test("Monitoring Batch paths, progress format, strict parsers", () => {
   assert.equal(url.searchParams.get("storeCode"), "A&1")
   assert.ok(url.pathname.endsWith("/A%261%3Asku%2F1"))
   assert.equal(new URL(storeArticlesPath(batch, "A&1", 2), "http://local").searchParams.get("page"), "2")
+  assert.equal(new URL(storeArticlesPath(batch, "A&1", 2, "PENDING"), "http://local").searchParams.get("status"), "PENDING")
   assert.deepEqual(parseMonitoringSummary(summary), summary)
   assert.throws(() => parseMonitoringSummary({ ...summary, stores: [{ ...store, review: 2 }] }), { code: "INVALID_RESPONSE" })
   assert.throws(() => parseMonitoringSummary({ ...summary, fetchedAt: "invalid" }), { code: "INVALID_RESPONSE" })

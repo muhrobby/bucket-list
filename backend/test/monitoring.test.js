@@ -21,13 +21,15 @@ test('monitoring reads and projects one snapshot per request', async () => {
   assert.equal((await service.list(query)).items[0].status, 'DONE')
   assert.equal((await service.list({ ...query, page: 2 })).items[0].status, 'PENDING')
   assert.equal((await service.list({ ...query, page: 3 })).items[0].status, 'REVIEW')
+  assert.equal((await service.list({ ...query, status: 'PENDING' })).total, 2)
+  assert.equal((await service.list({ ...query, status: 'DONE' })).total, 1)
   assert.deepEqual((await service.list({ ...query, page: 4 })).items, [])
   const detail = await service.detail({ ...query, id: doneId })
   assert.deepEqual(Object.keys(detail).sort(), ['article', 'businessTimezone', 'feedback', 'fetchedAt', 'lines'])
   assert.deepEqual(detail.lines.map(line => line.invoiceNo), ['00001', '00002'])
   assert.deepEqual(Object.keys(detail.lines[0]).sort(), ['channel', 'id', 'incompleteDate', 'invoiceDate', 'invoiceNo', 'qtyIncomplete', 'reason'])
   assert.equal(detail.feedback.detailReason, 'Hasil fixture')
-  assert.equal(reads, 7)
+  assert.equal(reads, 9)
   for (const input of [
     { ...query, storeCode: 'B001', id: doneId },
     { ...query, batch: older, id: doneId },
