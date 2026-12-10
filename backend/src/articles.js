@@ -106,19 +106,18 @@ function mergeOptionalName(current, candidate) {
   return current
 }
 
-export function buildStoreGroups(snapshot, storeCode) {
+function buildGroups(feedbacks, rowsToGroup) {
   const feedbackById = new Map()
-  for (const feedback of snapshot.feedbacks) {
+  for (const feedback of feedbacks) {
     if (feedbackById.has(feedback.id)) {
       throw fault('SERVICE_UNAVAILABLE')
     }
     feedbackById.set(feedback.id, feedback)
   }
 
-  const storeRows = snapshot.rows.filter(row => row.storeCode === storeCode)
   const rowsByGroup = new Map()
 
-  for (const row of storeRows) {
+  for (const row of rowsToGroup) {
     const existing = rowsByGroup.get(row.groupId)
     if (!existing) {
       rowsByGroup.set(row.groupId, {
@@ -198,6 +197,26 @@ export function buildStoreGroups(snapshot, storeCode) {
   return { groups, groupsById, batches }
 }
 
+export function buildStoreGroups(snapshot, storeCode) {
+  return buildGroups(snapshot.feedbacks, snapshot.rows.filter(row => row.storeCode === storeCode))
+}
+
+export function buildMonitoringGroups(snapshot) {
+  return buildGroups(snapshot.feedbacks, snapshot.rows)
+}
+
+export function toArticleLines(rows) {
+  return rows.map(row => ({
+    id: row.id,
+    invoiceNo: row.invoiceNo,
+    invoiceDate: row.invoiceDate,
+    incompleteDate: row.incompleteDate,
+    channel: row.channel,
+    reason: row.reason,
+    qtyIncomplete: row.qtyIncomplete,
+  }))
+}
+
 export function createArticleService({ loadBucketSource }) {
   return {
     async list(principal, query) {
@@ -248,15 +267,7 @@ export function createArticleService({ loadBucketSource }) {
 
       assertStoreScope(principal, entry.summary.storeCode)
 
-      const lines = entry.rows.map(row => ({
-        id: row.id,
-        invoiceNo: row.invoiceNo,
-        invoiceDate: row.invoiceDate,
-        incompleteDate: row.incompleteDate,
-        channel: row.channel,
-        reason: row.reason,
-        qtyIncomplete: row.qtyIncomplete,
-      }))
+      const lines = toArticleLines(entry.rows)
 
       return {
         article: entry.summary,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { AlertCircleIcon, ArrowLeftIcon, RefreshCwIcon } from "lucide-react"
 import {
   articleDetailPath,
@@ -32,6 +32,8 @@ import { Spinner } from "@/components/ui/spinner"
 import type { FeedbackOptionsResponse } from "@/feedback/api"
 import { FeedbackPanel } from "@/feedback/feedback-panel"
 
+const MonitoringPanel = lazy(() => import("@/monitoring/monitoring-panel"))
+
 const INITIAL_FILTERS: Filters = {
   q: "",
   batch: "",
@@ -60,12 +62,15 @@ function formatFetchedAt(fetchedAt: string, timeZone: string): string {
   }
 }
 
-type PendingNavigationAction = "list" | "refresh" | "logout"
+type PendingNavigationAction = "list" | "monitoring" | "refresh" | "logout"
 
 export function ArticlesPage() {
   const { get, logout, user } = useAuth()
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [showMonitoring, setShowMonitoring] = useState(false)
+  const canMonitor = user?.roleId === "1" || user?.roleId === "2"
+  const monitoringVisible = showMonitoring && canMonitor
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [requestState, setRequestState] = useState<RequestState>({
     key: "",
@@ -201,6 +206,7 @@ export function ArticlesPage() {
   }, [isFeedbackDirty, selectedId])
 
   const executeShowList = useCallback(() => {
+    setShowMonitoring(false)
     setIsFeedbackDirty(false)
     setIsFeedbackPending(false)
     setFocusFeedbackResult(false)
@@ -228,6 +234,20 @@ export function ArticlesPage() {
   const shouldGuardNavigation =
     offlineImportBusy ||
     (selectedId !== null && (isFeedbackDirty || isFeedbackPending))
+
+  const executeShowMonitoring = useCallback(() => {
+    executeShowList()
+    setShowMonitoring(true)
+  }, [executeShowList])
+
+  const handleRequestShowMonitoring = useCallback(() => {
+    if (!canMonitor || showMonitoring || offlineImportBusy) return
+    if (shouldGuardNavigation) {
+      setPendingNavigation("monitoring")
+      return
+    }
+    executeShowMonitoring()
+  }, [canMonitor, showMonitoring, offlineImportBusy, shouldGuardNavigation, executeShowMonitoring])
 
   const handleRequestShowList = useCallback(() => {
     if (shouldGuardNavigation) {
@@ -263,8 +283,10 @@ export function ArticlesPage() {
       executeRefresh()
     } else if (action === "logout") {
       executeLogout()
+    } else if (action === "monitoring") {
+      executeShowMonitoring()
     }
-  }, [executeLogout, executeRefresh, executeShowList, pendingNavigation])
+  }, [executeLogout, executeRefresh, executeShowList, executeShowMonitoring, pendingNavigation])
 
   const handleSelectArticle = useCallback((id: string) => {
     setLastSelectedId(id)
@@ -351,7 +373,30 @@ export function ArticlesPage() {
     <ArticleShell
       onShowList={handleRequestShowList}
       onLogout={handleRequestLogout}
+      activePage={monitoringVisible ? "monitoring" : "articles"}
+      onShowMonitoring={canMonitor && !offlineImportBusy ? handleRequestShowMonitoring : undefined}
     >
+      {monitoringVisible ? (
+        <Suspense
+          fallback={
+            <Card>
+              <CardContent
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-center gap-3 py-12"
+              >
+                <Spinner />
+                <span className="text-sm text-muted-foreground">
+                  Memuat Monitoring Batch...
+                </span>
+              </CardContent>
+            </Card>
+          }
+        >
+          <MonitoringPanel />
+        </Suspense>
+      ) : null}
+      <div hidden={monitoringVisible}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
@@ -515,6 +560,7 @@ export function ArticlesPage() {
             )}
           </FeedbackPanel>
         ) : null}
+      </div>
       </div>
 
       <AlertDialog

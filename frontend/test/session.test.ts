@@ -563,6 +563,35 @@ test("get mengizinkan /feedback-options exact dan menolak varian tidak valid", a
   assert.equal(calls, 1)
 })
 
+test("get monitoring memakai GET terautentikasi dan menolak path asing sebelum fetch", async () => {
+  const calls: { path: string; method: string | undefined; authorization: string | null; cache: RequestCache | undefined }[] = []
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input, init) => {
+      calls.push({ path: String(input), method: init?.method, authorization: new Headers(init?.headers).get("Authorization"), cache: init?.cache })
+      return json({ ok: true })
+    },
+    now,
+  })
+  for (const path of ["/monitoring/summary", "/monitoring/articles?batch=x&storeCode=y", "/monitoring/articles/id?batch=x&storeCode=y"]) {
+    assert.deepEqual(await client.get(path), { ok: true })
+  }
+  assert.equal(calls.length, 3)
+  for (const call of calls) {
+    assert.equal(call.method, "GET")
+    assert.equal(call.authorization, `Bearer ${token}`)
+    assert.equal(call.cache, "no-store")
+  }
+  for (const badPath of ["/monitoring/admin", "/monitoring/summary#hash"]) {
+    await assert.rejects(client.get(badPath), { code: "INVALID_REQUEST" })
+  }
+  await assert.rejects(client.post("/monitoring/summary", {}), { code: "INVALID_REQUEST" })
+  assert.equal(calls.length, 3)
+})
+
 test("post memakai Bearer aktif, JSON exact, credentials omit, no-store, Content-Type application/json", async () => {
   const blockedStorage = {
     getItem() {

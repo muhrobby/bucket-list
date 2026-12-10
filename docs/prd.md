@@ -1,10 +1,10 @@
 # Product Requirements Document — Feedback Bucket List
 
-**Versi:** 1.3 — MVP feedback Store, kompatibel AppSheet, UI Store & optimasi Redis cache
+**Versi:** 1.4 — MVP Store, Monitoring Batch baca-saja, Data Table TanStack v9 & UI Store
 
-**Tanggal:** 2026-11-29
+**Tanggal:** 2026-12-10
 
-**Status:** Spesifikasi diperbarui mengikuti keputusan implementasi MVP, improvement UI Store, dan optimasi Redis read cache; bukan bukti kelulusan UAT manual/staging.
+**Status:** Spesifikasi mencakup MVP Store, Monitoring Batch baca-saja, migrasi Data Table TanStack v9, serta perubahan UI dan cache yang telah disetujui. Automated checks tercatat lulus; UAT browser manual dan gate staging tetap belum lulus.
 
 ## 1. Tujuan Produk
 
@@ -32,11 +32,13 @@ Tujuan utama:
 - Perlindungan submit duplikat, deteksi perubahan sumber, rekonsiliasi kegagalan tulis, serta pencatatan aktor/waktu mutasi yang diperlukan.
 - Pembacaan master TP Sloc dan alasan Tidak di TP dari sheet existing.
 - Rate limit berbasis Redis, kontrol keamanan backend/frontend berbasis OWASP, deployment frontend Cloudflare dan embed Google Sites.
+- Monitoring Batch baca-saja untuk role `1` dan `2`: progres batch lintas toko, pencarian/pagination lokal ringkasan, daftar artikel berpaginasi/filter/search server-side, serta detail kejadian dan feedback.
+- Tabel daftar artikel, detail kejadian, monitoring, dan preview import memakai DataTable shadcn lokal berbasis TanStack Table `9.3.1`; header Monitoring Batch sortable.
 
 ### Ditunda ke fitur berikutnya
 
 - Edit feedback dan halaman Feedback Saya terpisah.
-- Dashboard Store/Admin, akses operasional Admin, upload/preview/validasi import, report dan ekspor aplikasi baru.
+- Dashboard Store/Admin umum, akses operasional Admin, report dan ekspor aplikasi baru. Monitoring Batch baca-saja tersedia sebagai ruang lingkup tersendiri; import Excel offline tercatat terpisah dan bukan pengganti upload AppSheet.
 - Rincian prioritas dan prasyarat terdapat pada Bagian 15. Fitur tersebut tidak menjadi syarat kelulusan MVP.
 
 ### Tidak termasuk
@@ -52,7 +54,8 @@ Tujuan utama:
 | Role produk | Akses |
 |---|---|
 | Store | Lihat artikel dan hasil feedback store sesi sendiri; submit feedback kelompok yang belum selesai |
-| Admin | Pengelolaan upload/download tetap melalui AppSheet; halaman/API Admin aplikasi baru ditunda |
+| Monitoring Batch (role `1`/`2`) | Baca progres batch, daftar artikel, kejadian, dan feedback lintas toko; tidak ada mutasi atau ekspor |
+| Admin | Pengelolaan upload/download tetap melalui AppSheet; halaman/API Admin operasional selain Monitoring Batch ditunda |
 | Belum login / role tidak dipetakan | Tidak mendapat data operasional |
 
 ### Konsep auth yang dipertahankan
@@ -67,7 +70,7 @@ Tujuan utama:
 - Backend memvalidasi akun, role, dan store terkini; sesi tidak boleh mempertahankan akses lama setelah master berubah.
 - Rate limit login, pesan kredensial salah seragam, HTTPS, CORS terbatas, serta kegagalan master/Redis ditangani fail-closed.
 
-Aturan akses aplikasi baru ditentukan sendiri; pembatasan login portal bukan persyaratan aplikasi ini. Keputusan pemilik: MVP tidak memakai allowlist `STORE_ROLE_IDS`; setiap akun dengan referensi `user.role_id` (merujuk `role.id`) dan `user.store` (merujuk `store.site`) yang valid dapat login, dan validasi referensi dilakukan per-user saat login/autentikasi (bukan menggagalkan seluruh master karena baris non-store). Admin tidak otomatis mendapat akses lintas toko pada MVP; pembatasan role operasional lintas toko diterapkan pada fase Admin. Portal existing tidak diubah. Durasi expiry absolut sesi dan batas panjang NIK/password dikonfigurasi operator melalui environment backend; reload tidak memperpanjang expiry sesi.
+Aturan akses aplikasi baru ditentukan sendiri; pembatasan login portal bukan persyaratan aplikasi ini. Keputusan pemilik: MVP tidak memakai allowlist `STORE_ROLE_IDS`; setiap akun dengan referensi `user.role_id` (merujuk `role.id`) dan `user.store` (merujuk `store.site`) yang valid dapat login, dan validasi referensi dilakukan per-user saat login/autentikasi (bukan menggagalkan seluruh master karena baris non-store). Endpoint Monitoring Batch secara eksplisit mengizinkan hanya role `1` dan `2` pada setiap request; akses lintas toko hanya baca. Endpoint monitoring tidak mengubah hak Store, submit feedback, atau kebijakan Admin operasional. Portal existing tidak diubah. Durasi expiry absolut sesi dan batas panjang NIK/password dikonfigurasi operator melalui environment backend; reload tidak memperpanjang expiry sesi.
 
 Store wajib memiliki referensi store master yang valid. Store tidak dapat memilih store lain melalui body, URL, atau filter. `Pic` menyimpan NIK dari sesi; metadata aktor menggunakan identitas stabil `user.id`. Hasil feedback hanya dapat dibaca dalam store sesi. Tidak tersedia endpoint edit pada MVP; kebijakan pembuat akun versus seluruh PIC satu toko diputuskan saat fitur edit direncanakan.
 
@@ -299,7 +302,7 @@ Label UI utama: **Belum Feedback** dan **Selesai**. Istilah internal `PENDING`/`
 
 - Toko memilih batch dan artikel; store berasal dari sesi.
 - **Keputusan pemilik (pengecualian nilai uang):** nilai `Total Unrealized Sales` tidak dibawa pada payload API MVP dan tidak ditampilkan pada daftar maupun detail artikel MVP; header 20 kolom `Bucket List Data` tetap divalidasi exact pada parser backend.
-- Daftar artikel menampilkan SKU, Nama Artikel, Batch, Total Qty Incomplete, Jumlah Invoice, Jumlah Kejadian, Status, dan Aksi.
+- Daftar artikel menampilkan SKU, Nama Artikel, Batch, Total Qty Incomplete, Jumlah Invoice, Jumlah Kejadian, Status, dan Aksi. Tabel daftar artikel toko memakai DataTable TanStack Table v9 dengan filter dan pagination server-side; tidak mengubah urutan hasil server melalui sorting client-side.
 - Ringkasan detail artikel menampilkan SKU/nama (pemisah ` - ` dan fallback kosong `-`), info toko/batch, badge status, tombol aksi `Input Feedback Store` (saat `PENDING`), serta dua kartu metrik: **Jumlah Invoice** dan **Total Qty Incomplete** (tanpa kartu `Jumlah Kejadian` pada ringkasan detail).
 - Tabel detail menampilkan `No. Invoice`, `Tanggal Invoice`, `Tanggal Incomplete`, `Channel`, `Alasan`, dan `Qty Incomplete`. Timestamp ditampilkan raw sesuai data sumber tanpa label zona waktu pada header/caption/deskripsi; fallback nilai kosong memakai `-`.
 - Reason sumber yang berbeda tetap terlihat per baris; tidak diganti dengan satu reason gabungan tanpa kontrak.
@@ -330,37 +333,57 @@ Label UI utama: **Belum Feedback** dan **Selesai**. Istilah internal `PENDING`/`
 | ID | Kebutuhan |
 |---|---|
 | FR-01 | Login/logout/pemulihan sesi menggunakan master bersama dan sesi aplikasi terisolasi |
-| FR-02 | Otorisasi store pada setiap request operasional; tidak tersedia akses lintas toko atau endpoint Admin dalam MVP |
-| FR-03–06 | Ditunda: upload, preview, validasi import, dan ringkasan hasil; tetap melalui AppSheet |
+| FR-02 | Otorisasi store pada setiap request operasional Store; tidak tersedia mutasi lintas toko atau endpoint Admin operasional selain Monitoring Batch baca-saja |
+| FR-03–06 | Upload sumber `Bucket List Data`, preview/validasi import sumber, dan ringkasan hasil ditunda; upload sumber tetap melalui AppSheet. Offline Feedback Excel untuk feedback existing merupakan alur berbeda dan dicakup FR-19. |
 | FR-07 | Store melihat daftar artikel hanya untuk store sesi, dengan pencarian SKU/nama dan filter batch/status |
 | FR-08 | Detail artikel menunjukkan seluruh baris invoice/tanggal incomplete tanpa menghilangkan kejadian berulang |
 | FR-09 | Submit satu feedback per store–SKU–batch dengan validasi bersyarat dan keunikan `id` |
 | FR-09A | Gunakan `Input.id = Data.Key Unique`; Input `Status Pengerjaan` tetap `Not Done`; seluruh baris Data cocok menjadi `Status = Done` dan `Status Download = NO`; sukses menunggu seluruh penulisan terkonfirmasi |
 | FR-10 | Hasil feedback store sesi dapat dibaca read-only; edit ditunda |
 | FR-11 | Master hasil TP dan alasan Tidak di TP dibaca dari sheet existing; referensi tidak valid tidak boleh disimpan |
-| FR-12–14 | Ditunda: dashboard, report, filter Admin dan ekspor; download tetap melalui AppSheet |
+| FR-12 | Monitoring Batch menyediakan ringkasan batch dan progres per toko lintas toko hanya bagi role `1` dan `2`; GET saja, no-store, tanpa endpoint tulis/ekspor |
+| FR-13 | Daftar Monitoring Batch menyediakan filter status `ALL`/`DONE`/`PENDING`, pencarian SKU/nama dan pagination server-side; halaman artikel yang diterima dapat diurutkan lokal tanpa mengklaim urutan global |
+| FR-14 | Detail monitoring menampilkan konteks artikel, seluruh kejadian dan feedback tersimpan secara read-only; kontrol navigasi dan refresh tidak mengubah alur Store |
+| FR-12A–14A | Ditunda: dashboard Store/Admin umum, report, filter Admin operasional dan ekspor; download tetap melalui AppSheet |
 | FR-15 | Mutasi terkonfirmasi mencatat audit; konflik edit, kegagalan tulis, dan hasil tulis ambigu tidak menyebabkan duplikasi otomatis |
 | FR-16 | Perubahan oleh AppSheet terdeteksi melalui pembacaan/sinkronisasi ulang; UI menyediakan refresh dan waktu pembaruan terakhir |
 | FR-17 | Rate limit Redis untuk login, pembacaan, dan submit; penolakan `429` dengan `Retry-After` tanpa mutasi |
 | FR-18 | Deployment frontend Cloudflare dan embed Google Sites dengan CSP, CORS, dan penyimpanan sesi teruji; tersedia tautan buka aplikasi langsung |
+| FR-19 | Offline Feedback Excel memungkinkan ekspor artikel `PENDING` terpilih, validasi workbook/koreksi, preview, konfirmasi batch, serta pemeriksaan status read-only; tidak mengimpor atau mengubah baris sumber `Bucket List Data` |
 
-Endpoint upload, edit, report, dan ekspor tidak dibuat dalam MVP. Saat import dibangun pada fase berikutnya, usulan all-or-nothing perlu dibuktikan terhadap kemampuan Sheets; jangan menyamarkan sukses parsial sebagai transaksi penuh.
+Endpoint upload, edit, report dan ekspor tidak dibuat untuk Monitoring Batch atau MVP Store. Monitoring Batch adalah fitur GET baca-saja terpisah. Import feedback Excel offline yang sudah dibangun memiliki kontrak dan verifikasi sendiri; bukan upload sumber `Bucket List Data` dan tidak menggantikan AppSheet. Saat perubahan import/sumber direncanakan, usulan all-or-nothing tetap harus dibuktikan terhadap kemampuan Sheets; jangan menyamarkan sukses parsial sebagai transaksi penuh.
+
+### Kontrak baca Monitoring Batch
+
+Endpoint di bawah berada di `/api/v1`, memakai autentikasi Bearer, limiter baca existing, pemeriksaan role server-side (`1`/`2`), dan respons `Cache-Control: no-store`. Request invalid menghasilkan `400`, sesi invalid `401`, role ditolak `403`, detail tidak cocok/tidak ada `404`, limiter `429` dengan `Retry-After`, dan sumber tidak tersedia `503`.
+
+| GET | Parameter | Hasil |
+|---|---|---|
+| `/monitoring/summary` | `batch` opsional | Daftar batch, batch aktif, progres toko (`storeCode`, `storeName`, `total`, `done`, `pending`, `review`) dan metadata waktu baca |
+| `/monitoring/articles` | `batch`, `storeCode`, `page`, `pageSize`, `status`, `q` sesuai dukungan endpoint | Artikel halaman aktif, jumlah total, pagination dan metadata waktu baca |
+| `/monitoring/articles/:id` | `batch`, `storeCode` | Ringkasan artikel, seluruh baris kejadian, feedback atau `null`, metadata waktu baca |
+
+List memakai pagination server (default 20, maksimal 100; page maksimal 100000). Summary menghitung kelompok artikel store–SKU–batch; `REVIEW` tetap kategori tersendiri pada payload tetapi masuk hitungan Belum Feedback di UI. Detail memverifikasi ID, batch dan toko secara bersama. Payload tidak mengandung nilai uang, key/row index internal, atau identitas teknis sumber. Semua akses lintas toko read-only; tidak ada route mutation atau ekspor Monitoring.
 
 ## 9. Halaman dan UX
 
 | Halaman | Isi utama |
 |---|---|
 | Login | NIK/password, tampilkan password, error seragam, loading |
-| Bucket Artikel | Satu card berisi toolbar pencarian SKU/nama, filter batch & status (`Select`), Data Table TanStack v8 (mode server), empty state, dan pagination server |
+| Bucket Artikel | Satu card berisi toolbar pencarian SKU/nama, filter batch & status (`Select`), DataTable shadcn/TanStack v9 (mode server, sorting nonaktif), empty state, dan pagination server |
 | Detail Artikel / Feedback | Card ringkasan artikel (2 metrik: Jumlah Invoice & Total Qty Incomplete) dengan tombol `Input Feedback Store` di dalam card header; tabel seluruh kejadian sumber; form bersyarat tampil melalui modal `Dialog` (bukan form inline) |
 | Hasil Feedback | Tampilan read-only dalam detail artikel; hanya menampilkan field nonblank tanpa `Status Pengerjaan`, tanpa label zona waktu, mempertahankan seluruh nilai legacy raw |
+| Monitoring Batch | Ringkasan toko per batch dengan pencarian dan pagination lokal 20 baris; seluruh header ringkasan sortable sebelum pagination. Daftar artikel toko memakai filter status, pencarian SKU/nama dan pagination server; header sortable hanya mengurutkan halaman yang dimuat. Detail menggunakan presentasi artikel/feedback existing, read-only. Role server-side terbatas `1`/`2`. |
+| Import Feedback Excel | Preview impor menampilkan DataTable shadcn/TanStack v9 di area scroll terbatas; validasi, konfirmasi, file koreksi dan status mengikuti kontrak offline import tersendiri. |
 
-Frontend mengikuti proyek: Vite React, komponen shadcn/ui (`base-luma` / `@base-ui/react`), tombol `rounded-full`. Implementasi frontend wajib memakai skill `shadcn`, `shadcn-ui`, MCP shadcn, serta sumber dokumentasi `docs/llms.txt`.
+Frontend mengikuti proyek: Vite React, komponen shadcn/ui (`base-luma` / `@base-ui/react`), DataTable lokal dengan `@tanstack/react-table` `9.3.1`, dan tombol `rounded-full`. Implementasi frontend wajib memakai skill `shadcn`, `shadcn-ui`, MCP shadcn, serta sumber dokumentasi `docs/llms.txt`.
 
 ### Ketentuan UI & Interaksi Store (diperbarui 2026-11-29)
 
 - **Badge status:** status `Belum Feedback` (`PENDING`) memakai varian merah (`destructive`) bersama ikon dan label pada daftar, detail, dan hasil; `Selesai` (`DONE`) dan `Perlu Review` (`REVIEW`) mempertahankan badge dan label masing-masing.
-- **Daftar Artikel satu card:** toolbar pencarian, filter `Select` batch/status (dengan `SelectGroup`), tabel TanStack Table v8 (`manualFiltering`, `manualPagination`, `rowCount` server — tanpa sorting/row selection/export/pagination client), empty state, dan pagination berada dalam satu `Card`.
+- **Daftar Artikel satu card:** toolbar pencarian, filter `Select` batch/status (dengan `SelectGroup`), DataTable TanStack Table v9 (manual server filtering/pagination — sorting nonaktif, tanpa row selection/export/client pagination), empty state, dan pagination berada dalam satu `Card`.
+- **DataTable bersama:** `frontend/src/components/ui/data-table.tsx` merender primitives Table shadcn dan typed columns; daftar artikel toko, detail kejadian, dua tabel Monitoring Batch, serta preview import memakai wrapper tersebut. DataTable mendukung sorting opt-in; default tetap non-sortable agar urutan server tidak berubah.
+- **Monitoring sortable:** header yang dapat diurutkan menggunakan kontrol tombol keyboard-accessible dengan indikator arah. Ringkasan toko diurutkan di seluruh hasil filter sebelum pagination lokal 20 baris. Daftar artikel monitoring hanya mengurutkan item halaman server saat ini; perubahan urutan tidak mengubah request/API dan bukan global sorting. Status artikel tampil mengikuti label yang sudah berlaku.
 - **Detail artikel & pemisah teks:** pemisah `SKU - Nama Artikel` dan fallback teks kosong memakai `-` (tanpa mengubah data sumber). Detail dan hasil feedback tidak menampilkan label zona waktu maupun deskripsi read-only; timestamp tampil raw sesuai data sumber (`fetchedAt` halaman tetap memakai formatter zona waktu bisnis pada header aplikasi).
 - **Input Feedback via Dialog:** tombol `Input Feedback Store` (`rounded-full`) ditempatkan di dalam **Card ringkasan artikel** sejajar badge status. Untuk artikel `PENDING`, tidak menampilkan card loading `Memuat data feedback...` di bawah tabel kejadian; tombol langsung tampil agar tidak terjadi layout jump. Dialog memiliki judul, deskripsi, scroll mobile (`max-h-[85dvh]`), tombol close `rounded-full`, fokus keyboard terjaga, konfirmasi `AlertDialog` saat menutup draft dirty, serta memblokir penutupan selama submit berlangsung (`pending` / `inFlightRef`).
 - **Dropdown & validasi:** seluruh pilihan filter dan form feedback memakai shadcn Base UI `Select` (`SelectGroup`), dengan validasi blur/submit, fokus ke field invalid pertama, dan `AlertDialog` konfirmasi saat pergantian cabang mengosongkan field terisi.
@@ -478,6 +501,15 @@ Token pada sessionStorage memiliki risiko pencurian bila XSS; CSP dan escaping t
 | AC-22 | Payload invalid/terlalu besar, field store/aktor/status palsu, XSS dan formula injection ditolak/ditampilkan aman; secret tidak ditemukan dalam bundle/log/respons |
 | AC-23 | CSP mengizinkan embed staging Google Sites yang disetujui dan menolak ancestor lain; CORS hanya origin frontend yang disetujui; alur login sampai selesai diuji di iframe dan akses langsung |
 | AC-24 | Logout/sesi habis membersihkan state privat; respons auth/operasional tidak di-cache CDN; dependency runtime ditinjau terhadap kerentanan sebelum rilis |
+| AC-25 | Hanya role `1`/`2` dapat memakai endpoint Monitoring Batch; role lain ditolak sebelum sumber bucket dibaca; request unauthenticated tidak membocorkan data |
+| AC-26 | Summary, list dan detail Monitoring memvalidasi batch/toko/ID/pagination, menggunakan satu snapshot per request, mengirim `no-store`, serta memetakan 400/401/403/404/429/503 tanpa kebocoran data lintas toko |
+| AC-27 | Ringkasan batch menunjukkan progres per toko; `REVIEW` dihitung sebagai belum feedback pada agregat UI tanpa mengubah status sumber/API; batch kosong, error, loading dan refresh dibedakan |
+| AC-28 | Daftar Monitoring mempertahankan filter/search/pagination server; sorting header hanya lokal pada halaman saat ini dan tidak mengubah request atau menyiratkan urutan global |
+| AC-29 | Header ringkasan sortable mengurutkan seluruh toko hasil pencarian sebelum pagination lokal; mengubah query mereset halaman pertama |
+| AC-30 | Lima tabel aplikasi (daftar artikel Store, kejadian, summary Monitoring, list Monitoring, preview import) memakai DataTable lokal TanStack v9; sorting opt-in, sehingga urutan server pada daftar Store dan alur lain tidak berubah |
+| AC-31 | Navigasi sidebar Monitoring hanya ditampilkan untuk role yang sesuai; alur Store tetap terjaga, termasuk draft dirty, submit pending, import aktif, refresh dan kembali ke artikel |
+| AC-32 | Import Feedback Excel mengikuti parser/konfirmasi/status existing; DataTable preview tidak mengubah file, urutan artikel, jumlah request konfirmasi, atau keputusan write |
+| AC-33 | UAT browser manual untuk Store, Monitoring Batch, dan Offline Feedback Excel pada 360/768/1280 px, keyboard/fokus, navigasi, scroll tabel, serta fixture feedback 12 kejadian, monitoring role 1/2/3, dan preview 25 artikel dinyatakan **pending** sampai benar-benar dijalankan; automated checks saja tidak memenuhi gate ini |
 
 ## 13. Status Keputusan dan Gate Operasional
 
@@ -492,16 +524,17 @@ Sebagian besar keputusan desain inti sudah disahkan pemilik pada Gate R1 (2026-1
 7. **Validasi TP (Disahkan):** `Qty TP`/`No. Article Document` disimpan sebagai `""` pada `Tidak di TP`, multi-receipt/dokumen satu teks utuh, tujuan TP sebelumnya teks bebas nonkosong, batas panjang G4.
 8. **Sumber dan format (Disahkan):** spreadsheet auth & operasional eksplisit, nilai uang tidak dibawa/ditampilkan di MVP, `BUSINESS_TIMEZONE=Asia/Jakarta`, Redis read cache TTL pendek (`30s`/`60s`/`300s`) dengan bypass & invalidasi pada submit.
 9. **Writer AppSheet (Gate staging terbuka):** koordinasi single-writer operasional (G6) dan uji konflik AppSheet pada salinan staging (R65–R67).
-10. **Deployment, keamanan, dan UAT (Gate staging & UAT terbuka):** tentukan hosting/URL backend, domain frontend/API, ancestor embed aktual (`frontend/public/_headers`), ambang rate limit produksi, serta selesaikan UAT browser manual (360/768/1280) dan embed Google Sites (R61, R68). Redis URL diberikan lewat secret environment, bukan dokumen/chat publik.
+10. **Monitoring Batch (fitur baca-saja diimplementasikan; gate UAT terbuka):** endpoint GET summary/list/detail dan navigasi role `1`/`2` tersedia; automated backend/frontend checks tercatat lulus. Selesaikan fixture UAT role 1/2/3, perpindahan halaman, stale response/error, keyboard/fokus dan viewport 360/768/1280 sebelum menyatakan fitur selesai.
+11. **Deployment, keamanan, dan UAT (Gate staging & UAT terbuka):** tentukan hosting/URL backend, domain frontend/API, ancestor embed aktual (`frontend/public/_headers`), ambang rate limit produksi, serta selesaikan UAT browser manual dan embed Google Sites (R61, R68). Redis URL diberikan lewat secret environment, bukan dokumen/chat publik.
 
 ## 14. Urutan Delivery
 
 1. Sahkan keputusan Bagian 13 dan uji kompatibilitas header/key/relasi pada salinan data, bukan produksi.
 2. Bangun auth Store Express/Redis, otorisasi, validasi dan rate limit; master auth read-only.
 3. Baca kelompok artikel sumber AppSheet dan master form; bangun submit unik, status ganda Data, status awal Input dan rekonsiliasi.
-4. Bangun frontend Vite React/shadcn: login, daftar/detail, form dan hasil read-only; tanpa upload/report/edit.
+4. Bangun frontend Vite React/shadcn dengan DataTable TanStack v9: login, daftar/detail, form dan hasil read-only. Monitoring Batch GET role `1`/`2` tersedia sebagai fitur baca-saja; offline feedback Excel memakai alur konfirmasi terpisah. Tanpa upload sumber/report/edit.
 5. Deploy frontend Cloudflare dan backend pada hosting yang disetujui; konfigurasi secret, CSP/CORS, proxy dan embed Google Sites.
-6. Uji acceptance criteria MVP, OWASP baseline, isolasi toko, concurrency, kegagalan layanan, aksesibilitas dan AppSheet bersamaan sebelum rilis.
+6. Uji acceptance criteria MVP dan Monitoring Batch, OWASP baseline, isolasi toko, concurrency, kegagalan layanan, aksesibilitas dan AppSheet bersamaan sebelum rilis.
 
 ## 15. Roadmap Setelah MVP
 
@@ -510,9 +543,10 @@ Urutan usulan, bukan komitmen delivery atau izin mengubah schema:
 | Fase | Fitur | Prasyarat |
 |---|---|---|
 | Berikutnya 1 | Feedback Saya dan edit feedback | Kebijakan pemilik/PIC, akun legacy, metadata versi/audit persisten, konflik AppSheet; pertahankan `id`/`Created at` |
-| Berikutnya 2 | Dashboard Store/Admin dan monitoring progress | Mapping Admin, definisi agregasi kelompok/baris, freshness dan volume |
+| Tersedia — UAT pending | Monitoring Batch baca-saja role `1`/`2` | Automated checks lulus; UAT role, keyboard, pagination dan viewport tetap wajib sebelum dinyatakan selesai |
+| Berikutnya 2 | Dashboard Store/Admin umum dan monitoring/report tambahan | Mapping Admin, definisi agregasi kelompok/baris, freshness dan volume; Monitoring Batch yang ada tetap GET baca-saja |
 | Berikutnya 3 | Report, filter Admin, ekspor CSV/Excel | Qty TP tidak terhitung ganda, formula injection ekspor, kontrol akses lintas toko |
-| Berikutnya 4 | Upload, preview dan validasi import aplikasi | Kontrak file/header, duplikat Key D, batch/carry-forward, sumber tambahan sesudah submit, batas Sheets dan hasil tulis ambigu |
+| Berikutnya 4 | Upload sumber Bucket List Data, preview dan validasi import aplikasi | Kontrak file/header, duplikat Key D, batch/carry-forward, sumber tambahan sesudah submit, batas Sheets dan hasil tulis ambigu. Berbeda dari Offline Feedback Excel untuk mengisi feedback yang sudah tersedia. |
 
 Pembagian satu feedback ke beberapa Sloc, approval, foto, notifikasi dan integrasi ERP tetap di luar scope; perlu kebutuhan dan desain terpisah. Keamanan, rate limit dan integritas tulis bukan fitur yang ditunda.
 

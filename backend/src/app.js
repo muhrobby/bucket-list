@@ -1,6 +1,7 @@
 import express from 'express'
 import helmet from 'helmet'
 import { parseArticleQuery, validateArticleId } from './articles.js'
+import { parseMonitoringQuery } from './monitoring.js'
 import { fault, isPublicFault } from './errors.js'
 import { validateFeedbackBodyShape } from './feedback.js'
 import { createFeedbackImportRouter } from './feedback-import-routes.js'
@@ -43,7 +44,7 @@ function mapPublicError(error) {
   return fault('INTERNAL_ERROR')
 }
 
-export function createApp({ config, auth, limiter, articles, feedback, feedbackImport }) {
+export function createApp({ config, auth, limiter, articles, feedback, feedbackImport, monitoring }) {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
   const requireStore = createRequireStore({ auth, limiter, config })
@@ -283,6 +284,31 @@ export function createApp({ config, auth, limiter, articles, feedback, feedbackI
       // Absent dependency keeps old callers working while routes answer 503.
       : (_req, _res, next) => next(fault('SERVICE_UNAVAILABLE')),
   )
+
+  // 7f. Cross-store monitoring is read-only and role-gated after authentication.
+  function monitoringHandler(kind) {
+    return async (req, res, next) => {
+      try {
+        const roleId = res.locals.principal.roleId
+        if (roleId !== '1' && roleId !== '2') throw fault('ACCESS_DENIED')
+        if (!monitoring) throw fault('SERVICE_UNAVAILABLE')
+        const query = parseMonitoringQuery(kind, req.query)
+        const payload = kind === 'detail'
+          ? await monitoring.detail({ ...query, id: req.params.id })
+          : await monitoring[kind](query)
+        res.status(200).json(payload)
+      } catch (error) {
+        next(error)
+      }
+    }
+  }
+
+  for (const path of ['/summary', '/articles', '/articles/:id']) {
+    app.head('/api/v1/monitoring' + path, (_req, _res, next) => next(fault('NOT_FOUND')))
+  }
+  app.get('/api/v1/monitoring/summary', requireStore, monitoringHandler('summary'))
+  app.get('/api/v1/monitoring/articles', requireStore, monitoringHandler('list'))
+  app.get('/api/v1/monitoring/articles/:id', requireStore, monitoringHandler('detail'))
 
   // 8. Unknown route 404 + centralized error middleware
   app.use((_req, _res, next) => {
