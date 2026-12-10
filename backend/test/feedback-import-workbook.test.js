@@ -9,7 +9,12 @@ import {
   preflightZip,
   SHEET_NAMES,
 } from '../src/feedback-workbook.js'
-import { STATUS_HEADERS } from '../src/feedback-import-contract.js'
+import {
+  ERROR_HEADER,
+  INPUT_HEADERS,
+  SOURCE_HEADERS,
+  STATUS_HEADERS,
+} from '../src/feedback-import-contract.js'
 
 const EXPORT_ID = '11111111-1111-4111-8111-111111111111'
 const SOURCE_VERSION = 'a'.repeat(64)
@@ -470,4 +475,75 @@ test('per-sheet allowlist v1/v2 and v2 row/column/member limits are enforced', a
     parseFeedbackWorkbook(Buffer.from(await wideStatus.xlsx.writeBuffer())),
     error => error.code === 'INVALID_WORKBOOK',
   )
+})
+
+test('workbook sets readable column widths for headers, dropdown options, and auxiliary sheets', async () => {
+  const longTpLabel = 'TP Tersedia - Gudang Utama Lantai 2'
+  const longReasonLabel = 'Sudah dilakukan transfer posting pada periode sebelumnya'
+  const snapshot = createSnapshot({
+    version: '2',
+    tpSlocs: [
+      { id: 'tp', label: longTpLabel, kind: 'TP' },
+      { id: 'not', label: 'Tidak di TP', kind: 'NOT_TP' },
+    ],
+    reasons: [
+      { id: 'prev', label: longReasonLabel, kind: 'PREVIOUS_TP' },
+      { id: 'sold', label: 'Terjual', kind: 'SOLD' },
+    ],
+  })
+  const statusRows = [
+    ['g3', 'S001', 'Batch : 29-11-2026', '000999', 'Nama Artikel Status Yang Cukup Panjang', '5', 'Perlu penanganan operator'],
+  ]
+
+  const bytes = await buildProgressiveFeedbackWorkbook({ snapshot, statusRows })
+  const workbook = await load(bytes)
+  const feedback = workbook.getWorksheet(SHEET_NAMES.feedback)
+  const allHeaders = [...SOURCE_HEADERS, ...INPUT_HEADERS]
+
+  allHeaders.forEach((header, index) => {
+    const width = feedback.getColumn(index + 1).width
+    assert.ok(typeof width === 'number' && width >= header.length + 6, `column ${header} width ${width} too narrow`)
+  })
+  // Versi Sumber (64-char hash) is capped while remaining wider than its header.
+  assert.ok(feedback.getColumn(2).width <= 24)
+  // Dropdown columns expand to fit the longest validation option plus arrow padding.
+  assert.ok(feedback.getColumn(8).width >= longTpLabel.length + 6)
+  assert.ok(feedback.getColumn(11).width >= longReasonLabel.length + 6)
+
+  const status = workbook.getWorksheet(SHEET_NAMES.status)
+  STATUS_HEADERS.forEach((header, index) => {
+    const width = status.getColumn(index + 1).width
+    assert.ok(typeof width === 'number' && width >= header.length + 6, `status column ${header} width ${width} too narrow`)
+  })
+  assert.ok(status.getColumn(7).width >= 'Perlu penanganan operator'.length + 4)
+
+  const guide = workbook.getWorksheet(SHEET_NAMES.guide)
+  assert.ok(guide.getColumn(1).width >= 60)
+
+  // Sheet protection allows resizing columns and using AutoFilter while keeping locked cells protected.
+  const zip = await JSZip.loadAsync(bytes)
+  const feedbackXml = await zip.file('xl/worksheets/sheet2.xml').async('string')
+  assert.match(feedbackXml, /<sheetProtection[^>]*formatColumns="0"/)
+  assert.match(feedbackXml, /<sheetProtection[^>]*autoFilter="0"/)
+
+  // Roundtrip parse remains clean with custom column widths.
+  const parsed = await parseFeedbackWorkbook(bytes)
+  assert.deepEqual(parsed.issues, [])
+  assert.equal(parsed.rows.length, 2)
+
+  // Correction workbook also widens Kesalahan and Kesalahan File columns.
+  const corrBytes = await buildFeedbackWorkbook(snapshot, {
+    rows: [{ excelRow: 2, articleId: 'g1', cells: ['g1', SOURCE_VERSION, 'S001', 'Batch : 29-11-2026', '001', '', '1', '', '', '', '', '', '', '', ''] }],
+    issues: [
+      { row: 2, column: 'TP/SLoc', code: 'REQUIRED', message: 'TP/SLoc: wajib diisi.' },
+      { row: 0, column: 'File', code: 'INVALID_HEADERS', message: 'File: header kolom tidak sesuai template.' },
+    ],
+  })
+  const corrWb = await load(corrBytes)
+  const corrFeedback = corrWb.getWorksheet(SHEET_NAMES.feedback)
+  assert.ok(corrFeedback.getColumn(16).width >= 45)
+  assert.equal(corrFeedback.getCell(1, 16).value, ERROR_HEADER)
+  const fileErrors = corrWb.getWorksheet(SHEET_NAMES.fileErrors)
+  assert.ok(fileErrors.getColumn(1).width >= 10)
+  assert.ok(fileErrors.getColumn(2).width >= 45)
 })

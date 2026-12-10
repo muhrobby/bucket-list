@@ -45,6 +45,42 @@ const MAX_FEEDBACK_ROWS = 202
 const FORMULA_PREFIX = '[FORMULA DITOLAK] '
 const XML_INVALID_CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const HEADER_PADDING = 6
+const CELL_PADDING = 4
+
+const FEEDBACK_COLUMN_BOUNDS = Object.freeze([
+  { min: 14, max: 28 }, // ID Artikel
+  { min: 18, max: 24 }, // Versi Sumber
+  { min: 12, max: 24 }, // Toko
+  { min: 22, max: 32 }, // Batch
+  { min: 16, max: 24 }, // SKU
+  { min: 28, max: 48 }, // Nama Artikel
+  { min: 20, max: 24 }, // Qty Incomplete
+  { min: 24, max: 60 }, // TP/SLoc (dropdown)
+  { min: 14, max: 20 }, // Qty TP
+  { min: 26, max: 36 }, // No. Article Document
+  { min: 32, max: 80 }, // Reason Tidak di TP (dropdown)
+  { min: 20, max: 32 }, // No. Receipt
+  { min: 26, max: 40 }, // Tujuan TP Sebelumnya
+  { min: 28, max: 40 }, // Dokumen TP Sebelumnya
+  { min: 30, max: 50 }, // Detail Reason
+  { min: 45, max: 65 }, // Kesalahan
+])
+
+const STATUS_COLUMN_BOUNDS = Object.freeze([
+  { min: 14, max: 28 }, // ID
+  { min: 12, max: 24 }, // Toko
+  { min: 22, max: 32 }, // Batch
+  { min: 16, max: 24 }, // SKU
+  { min: 28, max: 48 }, // Nama Artikel
+  { min: 20, max: 24 }, // Qty Incomplete
+  { min: 28, max: 40 }, // Status
+])
+
+const FILE_ERROR_COLUMN_BOUNDS = Object.freeze([
+  { min: 10, max: 16 }, // Baris
+  { min: 45, max: 80 }, // Kesalahan
+])
 
 const GUIDE_LINES = [
   'Petunjuk pengisian feedback offline',
@@ -101,6 +137,39 @@ function writeTextCell(sheet, row, column, value) {
   return cell
 }
 
+function longestLineLength(value) {
+  if (typeof value !== 'string' || value.length === 0) return 0
+  let max = 0
+  for (const line of value.split('\n')) {
+    if (line.length > max) max = line.length
+  }
+  return max
+}
+
+function clampWidth(width, min, max) {
+  return Math.max(min, Math.min(max, width))
+}
+
+function applyColumnWidths(sheet, headers, rowValues, bounds, extraCandidates = new Map()) {
+  headers.forEach((header, index) => {
+    const colIndex = index + 1
+    const bound = bounds[index] ?? { min: 16, max: 48 }
+    let required = longestLineLength(header) + HEADER_PADDING
+    for (const row of rowValues) {
+      const len = longestLineLength(row?.[index])
+      if (len > 0) required = Math.max(required, len + CELL_PADDING)
+    }
+    const extras = extraCandidates.get(colIndex)
+    if (Array.isArray(extras)) {
+      for (const candidate of extras) {
+        const len = longestLineLength(candidate)
+        if (len > 0) required = Math.max(required, len + HEADER_PADDING)
+      }
+    }
+    sheet.getColumn(colIndex).width = clampWidth(required, bound.min, bound.max)
+  })
+}
+
 function applyListValidation(cell, name, title, message) {
   cell.dataValidation = {
     type: 'list',
@@ -119,6 +188,8 @@ function populateGuideSheet(workbook) {
     const cell = writeTextCell(guide, index + 1, 1, line)
     cell.protection = { locked: true }
   })
+  const guideWidth = Math.max(...GUIDE_LINES.map(longestLineLength)) + CELL_PADDING
+  guide.getColumn(1).width = clampWidth(guideWidth, 60, 110)
   return guide
 }
 
@@ -175,10 +246,23 @@ async function populateFeedbackAndReference(workbook, snapshot, { rows = [], iss
     }
   })
 
+  const widthRows = dataRows.map(row => (
+    correction ? [...row.cells, row.messages.join('\n')] : row.cells
+  ))
+  const dropdownCandidates = new Map([
+    [8, (Array.isArray(snapshot.tpSlocs) ? snapshot.tpSlocs : []).map(option => String(option.label))],
+    [11, (Array.isArray(snapshot.reasons) ? snapshot.reasons : []).map(option => String(option.label))],
+  ])
+  applyColumnWidths(feedback, headers, widthRows, FEEDBACK_COLUMN_BOUNDS, dropdownCandidates)
+
   feedback.views = [{ state: 'frozen', ySplit: 1 }]
   const lastColumn = correction ? 'P' : 'O'
   feedback.autoFilter = { from: 'A1', to: `${lastColumn}${Math.max(1, dataRows.length + 1)}` }
-  await feedback.protect(`fb-${Math.random().toString(36).slice(2)}`, { spinCount: 1000 })
+  await feedback.protect(`fb-${Math.random().toString(36).slice(2)}`, {
+    spinCount: 1000,
+    formatColumns: true,
+    autoFilter: true,
+  })
 
   return { safeIssues }
 }
@@ -220,9 +304,14 @@ async function populateStatusSheet(workbook, statusRows) {
       writeTextCell(status, excelRow, col + 1, value).protection = { locked: true }
     }
   })
+  applyColumnWidths(status, STATUS_HEADERS, statusRows, STATUS_COLUMN_BOUNDS)
   status.views = [{ state: 'frozen', ySplit: 1 }]
   status.autoFilter = { from: 'A1', to: `G${Math.max(1, statusRows.length + 1)}` }
-  await status.protect(`st-${Math.random().toString(36).slice(2)}`, { spinCount: 1000 })
+  await status.protect(`st-${Math.random().toString(36).slice(2)}`, {
+    spinCount: 1000,
+    formatColumns: true,
+    autoFilter: true,
+  })
 }
 
 async function populateMetadataSheet(workbook, { templateVersion, exportId }) {
@@ -245,6 +334,12 @@ function populateFileErrorsSheet(workbook, safeIssues) {
       writeTextCell(errors, index + 2, 1, String(issue.row))
       writeTextCell(errors, index + 2, 2, issue.message)
     })
+    applyColumnWidths(
+      errors,
+      ['Baris', ERROR_HEADER],
+      fileIssues.map(issue => [String(issue.row), issue.message]),
+      FILE_ERROR_COLUMN_BOUNDS,
+    )
   }
 }
 
