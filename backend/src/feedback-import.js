@@ -324,10 +324,16 @@ export function createFeedbackImportService({
       })
 
       if (selected.length === 0) throw fault('NO_PENDING_ARTICLES')
-      if (selected.length > IMPORT_LIMITS.articles) throw fault('EXPORT_LIMIT_EXCEEDED')
-      if (selected.reduce((sum, entry) => sum + entry.rows.length, 0) > IMPORT_LIMITS.sourceRows) {
-        throw fault('EXPORT_LIMIT_EXCEEDED')
+
+      const sliced = []
+      let sourceRowCount = 0
+      for (const entry of selected) {
+        if (sliced.length >= IMPORT_LIMITS.articles) break
+        if (sourceRowCount + entry.rows.length > IMPORT_LIMITS.sourceRows) break
+        sliced.push(entry)
+        sourceRowCount += entry.rows.length
       }
+      if (sliced.length === 0) throw fault('EXPORT_LIMIT_EXCEEDED')
 
       const createdAt = now()
       const snapshot = {
@@ -337,7 +343,7 @@ export function createFeedbackImportService({
         storeCode,
         createdAt,
         expiresAt: createdAt + IMPORT_LIMITS.exportTtlSeconds * 1000,
-        articles: selected.map((entry) => {
+        articles: sliced.map((entry) => {
           const version = sourceVersion(entry.rows)
           return {
             id: entry.summary.id,
@@ -359,7 +365,15 @@ export function createFeedbackImportService({
 
       await store.createExport(snapshot)
       const buffer = await workbooks.buildFeedbackWorkbook(snapshot)
-      return { kind: 'file', buffer, exportId: snapshot.id, expiresAt: snapshot.expiresAt, correction: false }
+      return {
+        kind: 'file',
+        buffer,
+        exportId: snapshot.id,
+        expiresAt: snapshot.expiresAt,
+        articleCount: sliced.length,
+        totalPendingCount: selected.length,
+        correction: false,
+      }
     },
 
     async validateFile(principal, exportId, buffer) {

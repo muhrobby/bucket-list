@@ -20,6 +20,8 @@ export type FeedbackFileResponse = {
   value: unknown
   exportId: string | null
   expiresAt: number | null
+  articleCount?: number | null
+  totalPendingCount?: number | null
 }
 
 export type SessionClient = {
@@ -99,6 +101,14 @@ function parseExpiryHeader(value: string | null, currentNow: number): number {
   if (!Number.isSafeInteger(parsed) || parsed <= currentNow) {
     throw invalidFileResponse()
   }
+  return parsed
+}
+
+function parseOptionalPositiveIntHeader(value: string | null): number | null {
+  if (value === null) return null
+  if (!/^[0-9]{1,9}$/.test(value.trim())) throw invalidFileResponse()
+  const parsed = Number(value.trim())
+  if (!Number.isSafeInteger(parsed) || parsed < 1) throw invalidFileResponse()
   return parsed
 }
 
@@ -710,9 +720,27 @@ export function createSessionClient(options: {
 
       const exportId = parseExportIdHeader(response.headers.get("X-Export-Id"))
       const expiresAt = parseExpiryHeader(response.headers.get("X-Export-Expires-At"), now())
+      const articleCount = parseOptionalPositiveIntHeader(response.headers.get("X-Export-Count"))
+      const totalPendingCount = parseOptionalPositiveIntHeader(
+        response.headers.get("X-Export-Total-Pending")
+      )
+      if (
+        (articleCount === null) !== (totalPendingCount === null) ||
+        (articleCount !== null && totalPendingCount !== null && articleCount > totalPendingCount)
+      ) {
+        throw invalidFileResponse()
+      }
       const blob = await readXlsxBlob(response)
       if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-      return { status: 201, blob, value: null, exportId, expiresAt }
+      return {
+        status: 201,
+        blob,
+        value: null,
+        exportId,
+        expiresAt,
+        articleCount,
+        totalPendingCount,
+      }
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener("abort", abort)

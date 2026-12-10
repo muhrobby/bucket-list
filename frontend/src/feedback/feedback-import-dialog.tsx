@@ -289,7 +289,7 @@ export function FeedbackImportDialog({
           </Alert>
         ) : null}
 
-        <p className="text-sm text-muted-foreground">Export mencakup artikel PENDING yang cocok dengan pencarian/batch aktif, maksimal 100 artikel. Filter status daftar tidak membatasi export.</p>
+        <p className="text-sm text-muted-foreground">Export otomatis mengambil hingga 100 artikel PENDING pertama (maks. 500 baris sumber) yang cocok dengan pencarian/batch aktif. Jika masih ada sisa, export kembali setelah file ini selesai disimpan.</p>
         <div className="flex flex-wrap gap-2">
           <Button type="button" className="rounded-full" disabled={busy || state === "uncertain"} onClick={() => void exportPending()}>
             {busy && state === "exporting" ? <Spinner data-icon="inline-start" /> : <DownloadIcon data-icon="inline-start" aria-hidden="true" />}
@@ -297,6 +297,14 @@ export function FeedbackImportDialog({
           </Button>
           {exported ? <Button type="button" variant="outline" className="rounded-full" disabled={busy} onClick={() => downloadFeedbackBlob(exported.blob, exported.exportId)}>Unduh Template Lagi</Button> : null}
         </div>
+        {exported && exported.articleCount !== null && exported.totalPendingCount !== null && exported.totalPendingCount > exported.articleCount ? (
+          <Alert role="status" aria-live="polite">
+            <AlertTitle>Sebagian artikel PENDING diekspor</AlertTitle>
+            <AlertDescription>
+              File ini berisi {exported.articleCount} dari {exported.totalPendingCount} artikel PENDING. Sisa {exported.totalPendingCount - exported.articleCount} artikel dapat diekspor kembali setelah file ini selesai disimpan.
+            </AlertDescription>
+          </Alert>
+        ) : null}
 
         <FieldGroup>
           <Field>

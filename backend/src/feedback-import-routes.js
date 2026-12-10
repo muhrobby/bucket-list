@@ -15,6 +15,12 @@ function sendXlsx(res, status, result) {
     res.set('X-Export-Id', result.exportId)
     // Export expiry is a server-generated epoch-ms integer, never uploaded text.
     res.set('X-Export-Expires-At', String(result.expiresAt))
+    if (Number.isInteger(result.articleCount)) {
+      res.set('X-Export-Count', String(result.articleCount))
+    }
+    if (Number.isInteger(result.totalPendingCount)) {
+      res.set('X-Export-Total-Pending', String(result.totalPendingCount))
+    }
     res.set('Content-Disposition', `attachment; filename="feedback-${result.exportId}.xlsx"`)
   }
   res.status(status).type(XLSX_MIME).send(result.buffer)
