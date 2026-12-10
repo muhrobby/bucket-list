@@ -81,6 +81,8 @@ async function startImportApp(t, {
         buffer: Buffer.from(`export:${input.q}`),
         exportId: EXPORT_ID,
         expiresAt: 1_800_000_000_000,
+        articleCount: 100,
+        totalPendingCount: 145,
         correction: false,
       }
     },
@@ -158,10 +160,12 @@ test('201 export returns XLSX with export headers and only server-controlled fil
   assert.equal(response.headers.get('content-type'), XLSX_MIME)
   assert.equal(response.headers.get('x-export-id'), EXPORT_ID)
   assert.equal(response.headers.get('x-export-expires-at'), '1800000000000')
+  assert.equal(response.headers.get('x-export-count'), '100')
+  assert.equal(response.headers.get('x-export-total-pending'), '145')
   assert.equal(response.headers.get('content-disposition'), `attachment; filename="feedback-${EXPORT_ID}.xlsx"`)
   assert.match(
     response.headers.get('access-control-expose-headers') ?? '',
-    /Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Feedback-Result/,
+    /Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Feedback-Result/,
   )
   assert.deepEqual(received.export, { q: 'abc', batch: '' })
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from('export:abc'))

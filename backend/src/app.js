@@ -76,7 +76,7 @@ export function createApp({ config, auth, limiter, articles, feedback, feedbackI
     res.set('Access-Control-Allow-Origin', origin)
     res.set(
       'Access-Control-Expose-Headers',
-      'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Feedback-Result',
+      'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Feedback-Result',
     )
 
     if (req.method === 'OPTIONS') {

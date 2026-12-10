@@ -277,7 +277,7 @@ test('export creates an owner-bound snapshot, 7-day expiry, and PENDING-only row
   assert.equal(h.writerCalls, 0)
 })
 
-test('export rejects empty selection, DONE-only store, and 101 groups', async () => {
+test('export rejects empty selection and DONE-only store, auto-slices >100 groups to 100', async () => {
   const empty = createImportHarness({ source: { dataRows: [DATA_HEADERS], inputRows: [INPUT_SHEET_HEADERS] } })
   await assert.rejects(exported(empty), { code: 'NO_PENDING_ARTICLES' })
 
@@ -289,20 +289,50 @@ test('export rejects empty selection, DONE-only store, and 101 groups', async ()
   })
   await assert.rejects(exported(done), { code: 'NO_PENDING_ARTICLES' })
 
-  const tooMany = createImportHarness({ source: manyGroupSource(101) })
-  await assert.rejects(exported(tooMany), { code: 'EXPORT_LIMIT_EXCEEDED' })
-  assert.equal(tooMany.lastSnapshot(), undefined)
+  const sliced = createImportHarness({ source: manyGroupSource(101) })
+  const file = await exported(sliced)
+  assert.equal(file.kind, 'file')
+  assert.equal(file.articleCount, 100)
+  assert.equal(file.totalPendingCount, 101)
+  assert.equal(sliced.lastSnapshot().articles.length, 100)
 })
 
-test('export accepts exactly 100 articles and 500 source rows, rejects 501 rows', async () => {
+test('export slices before exceeding 500 source rows and rejects a single group >500 rows', async () => {
   const max = createImportHarness({ source: manyGroupSource(100) })
   const file = await exported(max)
   assert.equal(max.lastSnapshot().articles.length, 100)
   assert.equal(file.kind, 'file')
+  assert.equal(file.articleCount, 100)
+  assert.equal(file.totalPendingCount, 100)
 
   const maxRows = createImportHarness({ source: singleGroupSource(500) })
   await exported(maxRows)
   assert.equal(maxRows.lastSnapshot().articles.length, 1)
+
+  const twoLargeGroups = createImportHarness({
+    source: {
+      dataRows: [
+        DATA_HEADERS,
+        ...Array.from({ length: 300 }, (_, i) => dataRow({
+          ID: `GA-${String(i).padStart(3, '0')}`,
+          'Key D': `ga-${i}`,
+          SKU: '000001',
+          'Key Unique': 'A492:000001:23-11-2026',
+        })),
+        ...Array.from({ length: 250 }, (_, i) => dataRow({
+          ID: `GB-${String(i).padStart(3, '0')}`,
+          'Key D': `gb-${i}`,
+          SKU: '000002',
+          'Key Unique': 'A492:000002:23-11-2026',
+        })),
+      ],
+      inputRows: [INPUT_SHEET_HEADERS],
+    },
+  })
+  const slicedRows = await exported(twoLargeGroups)
+  assert.equal(slicedRows.articleCount, 1)
+  assert.equal(slicedRows.totalPendingCount, 2)
+  assert.equal(twoLargeGroups.lastSnapshot().articles.length, 1)
 
   const tooManyRows = createImportHarness({ source: singleGroupSource(501) })
   await assert.rejects(exported(tooManyRows), { code: 'EXPORT_LIMIT_EXCEEDED' })

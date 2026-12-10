@@ -14,6 +14,8 @@ export type ExportFile = {
   exportId: string
   expiresAt: number
   blob: Blob
+  articleCount: number | null
+  totalPendingCount: number | null
 }
 
 export type ImportPreviewArticle = {
@@ -141,10 +143,25 @@ export function parseExportFile(response: FeedbackFileResponse): ExportFile {
   ) {
     throw invalidResponse()
   }
+  const articleCount = response.articleCount ?? null
+  const totalPendingCount = response.totalPendingCount ?? null
+  if (articleCount !== null || totalPendingCount !== null) {
+    if (
+      !isCount(articleCount) ||
+      articleCount < 1 ||
+      typeof totalPendingCount !== "number" ||
+      !Number.isSafeInteger(totalPendingCount) ||
+      totalPendingCount < articleCount
+    ) {
+      throw invalidResponse()
+    }
+  }
   return {
     exportId: response.exportId.toLowerCase(),
     expiresAt: response.expiresAt,
     blob: response.blob,
+    articleCount,
+    totalPendingCount,
   }
 }
 

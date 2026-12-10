@@ -84,6 +84,8 @@ test("feedbackFile export mengirim JSON tanpa query, Bearer, omit/no-store, dan 
       return xlsx(bytes, {
         "X-Export-Id": exportId,
         "X-Export-Expires-At": String(expiresAt),
+        "X-Export-Count": "100",
+        "X-Export-Total-Pending": "145",
         "Content-Disposition": 'attachment; filename="feedback-x.xlsx"',
       })
     },
@@ -96,10 +98,45 @@ test("feedbackFile export mengirim JSON tanpa query, Bearer, omit/no-store, dan 
   assert.equal(result.status, 201)
   assert.equal(result.exportId, exportId)
   assert.equal(result.expiresAt, expiresAt)
+  assert.equal(result.articleCount, 100)
+  assert.equal(result.totalPendingCount, 145)
+  const parsed = parseExportFile(result)
+  assert.equal(parsed.articleCount, 100)
+  assert.equal(parsed.totalPendingCount, 145)
   assert.equal(result.blob?.type, XLSX_MIME)
   assert.deepEqual(
     Array.from(new Uint8Array(await result.blob!.arrayBuffer())),
     Array.from(bytes)
+  )
+})
+
+test("parseExportFile menolak header jumlah export yang tidak konsisten", () => {
+  const blob = new Blob([new Uint8Array([1, 2])], { type: XLSX_MIME })
+  assert.throws(
+    () =>
+      parseExportFile({
+        status: 201,
+        blob,
+        value: null,
+        exportId,
+        expiresAt,
+        articleCount: 100,
+        totalPendingCount: 50,
+      }),
+    SessionError
+  )
+  assert.throws(
+    () =>
+      parseExportFile({
+        status: 201,
+        blob,
+        value: null,
+        exportId,
+        expiresAt,
+        articleCount: 101,
+        totalPendingCount: 150,
+      }),
+    SessionError
   )
 })
 
@@ -427,7 +464,7 @@ test("parseExportFile membutuhkan status 201, UUID, dan expiry finite", () => {
       exportId,
       expiresAt: now() + 1000,
     }),
-    { exportId, expiresAt: now() + 1000, blob }
+    { exportId, expiresAt: now() + 1000, blob, articleCount: null, totalPendingCount: null }
   )
 
   for (const bad of [

@@ -10,7 +10,7 @@ import { fault } from '../src/errors.js'
 import { rawSource } from './bucket-fixtures.js'
 import { makeEnv, makeMaster, makeSessions } from './helpers.js'
 
-const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Feedback-Result'
+const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Feedback-Result'
 
 async function startServer(t, app) {
   const server = app.listen(0, '127.0.0.1')
