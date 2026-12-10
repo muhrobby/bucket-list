@@ -20,19 +20,23 @@ export type ArticleShellProps = {
   children: ReactNode
   onShowList?: () => void
   onLogout?: () => void
+  activePage?: "articles" | "monitoring"
+  onShowMonitoring?: () => void
 }
 
 export function ArticleShell({
   children,
   onShowList,
   onLogout,
+  activePage = "articles",
+  onShowMonitoring,
 }: ArticleShellProps) {
   const { user } = useAuth()
 
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <AppSidebar onShowList={onShowList} onLogout={onLogout} />
+        <AppSidebar onShowList={onShowList} onLogout={onLogout} activePage={activePage} onShowMonitoring={onShowMonitoring} />
         <SidebarInset className="min-w-0">
           <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
             <SidebarTrigger className="shrink-0 rounded-full" />
@@ -52,7 +56,7 @@ export function ArticleShell({
                 ) : null}
                 <BreadcrumbItem className="min-w-0">
                   <BreadcrumbPage className="truncate font-medium">
-                    Bucket Artikel
+                    {activePage === "monitoring" ? "Monitoring Batch" : "Bucket Artikel"}
                   </BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>

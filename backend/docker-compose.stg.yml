@@ -1,0 +1,66 @@
+name: bucket-list-stg
+
+services:
+  bucket-list-api-stg:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      pull: true
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      NODE_ENV: production
+      HOST: "0.0.0.0"
+      PORT: "3315"
+      REDIS_NAMESPACE: bucket-list:stg:v1
+      REDIS_URL: redis://redis-stg:6379
+      REDIS_ALLOW_INSECURE_INTERNAL: "true"
+      NODE_OPTIONS: "--max-old-space-size=256"
+    ports:
+      - "3315:3315"
+    mem_limit: 512m
+    cpus: "0.50"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3315/', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - dokploy-network
+
+  redis-stg:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-stg-data:/data
+    mem_limit: 160m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - dokploy-network
+
+volumes:
+  redis-stg-data:
+
+networks:
+  dokploy-network:
+    external: true

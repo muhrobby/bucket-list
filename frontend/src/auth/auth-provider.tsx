@@ -11,7 +11,9 @@ import {
 import {
   createSessionClient,
   SessionError,
+  type FeedbackFileResponse,
   type Identity,
+  type ProgressiveFeedbackFileResponse,
   type SessionClient,
   type StoragePort,
   type User,
@@ -33,6 +35,18 @@ export type AuthContextValue = {
   retryRestore: () => Promise<void>
   get: (path: string, signal?: AbortSignal) => Promise<unknown>
   post: (path: string, body: unknown, signal?: AbortSignal) => Promise<unknown>
+  feedbackFile: (
+    path: string,
+    body: unknown | Blob,
+    signal?: AbortSignal
+  ) => Promise<FeedbackFileResponse>
+  feedbackFileStatus: (exportId: string, signal?: AbortSignal) => Promise<unknown>
+  progressiveFeedbackFile: (
+    path: string,
+    method: "GET" | "POST",
+    body?: unknown | Blob,
+    signal?: AbortSignal
+  ) => Promise<ProgressiveFeedbackFileResponse>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -229,68 +243,114 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [client])
 
+  const handleAuthFailure = useCallback(
+    (err: unknown, opId: number) => {
+      if (
+        !client ||
+        !(err instanceof SessionError) ||
+        (err.status !== 401 && err.status !== 403) ||
+        opId !== opRef.current
+      ) {
+        return
+      }
+      opRef.current += 1
+      client.clear()
+      setIdentity(null)
+      setStatus("anonymous")
+      setError("Sesi Anda telah berakhir. Silakan login kembali.")
+      setRetryAfterSeconds(null)
+    },
+    [client]
+  )
+
+  const requireClient = useCallback((): SessionClient => {
+    if (!client) {
+      throw new SessionError(
+        "INVALID_CONFIG",
+        0,
+        configError ?? "Layanan sementara tidak tersedia."
+      )
+    }
+    return client
+  }, [client, configError])
+
   const get = useCallback(
     async (path: string, signal?: AbortSignal): Promise<unknown> => {
-      if (!client) {
-        throw new SessionError(
-          "INVALID_CONFIG",
-          0,
-          configError ?? "Layanan sementara tidak tersedia."
-        )
-      }
-
+      const activeClient = requireClient()
       const opId = opRef.current
       try {
-        return await client.get(path, signal)
+        return await activeClient.get(path, signal)
       } catch (err) {
-        if (
-          err instanceof SessionError &&
-          (err.status === 401 || err.status === 403) &&
-          opId === opRef.current
-        ) {
-          opRef.current += 1
-          client.clear()
-          setIdentity(null)
-          setStatus("anonymous")
-          setError("Sesi Anda telah berakhir. Silakan login kembali.")
-          setRetryAfterSeconds(null)
-        }
+        handleAuthFailure(err, opId)
         throw err
       }
     },
-    [client, configError]
+    [requireClient, handleAuthFailure]
   )
 
   const post = useCallback(
     async (path: string, body: unknown, signal?: AbortSignal): Promise<unknown> => {
-      if (!client) {
-        throw new SessionError(
-          "INVALID_CONFIG",
-          0,
-          configError ?? "Layanan sementara tidak tersedia."
-        )
-      }
-
+      const activeClient = requireClient()
       const opId = opRef.current
       try {
-        return await client.post(path, body, signal)
+        return await activeClient.post(path, body, signal)
       } catch (err) {
-        if (
-          err instanceof SessionError &&
-          (err.status === 401 || err.status === 403) &&
-          opId === opRef.current
-        ) {
-          opRef.current += 1
-          client.clear()
-          setIdentity(null)
-          setStatus("anonymous")
-          setError("Sesi Anda telah berakhir. Silakan login kembali.")
-          setRetryAfterSeconds(null)
-        }
+        handleAuthFailure(err, opId)
         throw err
       }
     },
-    [client, configError]
+    [requireClient, handleAuthFailure]
+  )
+
+  const feedbackFile = useCallback(
+    async (
+      path: string,
+      body: unknown | Blob,
+      signal?: AbortSignal
+    ): Promise<FeedbackFileResponse> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.feedbackFile(path, body, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
+  )
+
+  const feedbackFileStatus = useCallback(
+    async (exportId: string, signal?: AbortSignal): Promise<unknown> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.feedbackFileStatus(exportId, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
+  )
+
+  const progressiveFeedbackFile = useCallback(
+    async (
+      path: string,
+      method: "GET" | "POST",
+      body?: unknown | Blob,
+      signal?: AbortSignal
+    ): Promise<ProgressiveFeedbackFileResponse> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.progressiveFeedbackFile(path, method, body, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
   )
 
   const value = useMemo<AuthContextValue>(
@@ -304,8 +364,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retryRestore: runRestore,
       get,
       post,
+      feedbackFile,
+      feedbackFileStatus,
+      progressiveFeedbackFile,
     }),
-    [status, identity, error, retryAfterSeconds, login, logout, runRestore, get, post]
+    [
+      status,
+      identity,
+      error,
+      retryAfterSeconds,
+      login,
+      logout,
+      runRestore,
+      get,
+      post,
+      feedbackFile,
+      feedbackFileStatus,
+      progressiveFeedbackFile,
+    ]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -13,6 +13,8 @@ import { AUDIT_HEADERS, createFeedbackWriter } from '../src/feedback-writer.js'
 import { DATA_HEADERS, INPUT_HEADERS, dataRow, inputRow, rawSource } from './bucket-fixtures.js'
 import { makeEnv, makeMaster, makeSessions } from './helpers.js'
 
+const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Export-Editable-Count, X-Export-Operator-Count, X-Export-Part-Count, X-Feedback-Result, X-Feedback-Legacy-Export-Id'
+
 async function startServer(t, app) {
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -344,7 +346,7 @@ test('master outage hanya gagalkan /feedback-options 503; Input legacy tetap 200
   })
   assert.equal(corsOk.status, 200)
   assert.equal(corsOk.headers.get('access-control-allow-origin'), 'http://localhost:5173')
-  assert.equal(corsOk.headers.get('access-control-expose-headers'), 'Retry-After')
+  assert.equal(corsOk.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
   assert.match(corsOk.headers.get('vary') ?? '', /Origin/i)
 
   const corsDenied = await fetch(`${base}/api/v1/feedback-options`, {
@@ -361,7 +363,7 @@ test('master outage hanya gagalkan /feedback-options 503; Input legacy tetap 200
   })
   assert.equal(limited.status, 429)
   assert.equal(limited.headers.get('retry-after'), '42')
-  assert.equal(limited.headers.get('access-control-expose-headers'), 'Retry-After')
+  assert.equal(limited.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
   assert.equal(limited.headers.get('cache-control'), 'no-store')
   assertErrorBody(await limited.json(), 'RATE_LIMITED')
   rejectBucket = null
@@ -782,7 +784,7 @@ test('POST /articles/:id/feedback HTTP matrix: 400, 401, 403, 404, 409, 413, 429
     })
     assert.equal(limited.status, 429)
     assert.equal(limited.headers.get('retry-after'), '33')
-    assert.equal(limited.headers.get('access-control-expose-headers'), 'Retry-After')
+    assert.equal(limited.headers.get('access-control-expose-headers'), EXPOSED_HEADERS)
     assertErrorBody(await limited.json(), 'RATE_LIMITED')
   }
   rejectBucket = null

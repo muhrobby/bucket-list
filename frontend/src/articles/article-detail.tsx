@@ -1,15 +1,26 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react"
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
   CheckCircle2Icon,
   ClockIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
 } from "lucide-react"
 import {
   ARTICLE_STATUS_LABELS,
   type ArticleDetailResponse,
+  type ArticleLine,
   type ArticleStatus,
 } from "@/articles/api"
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table"
+import { Input } from "@/components/ui/input"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,21 +31,60 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+
+const occurrenceColumns: DataTableColumn<ArticleLine>[] = [
+  {
+    accessorKey: "invoiceNo",
+    header: "No. Invoice",
+    cell: ({ row }) => (
+      <span className="font-mono font-medium">{row.original.invoiceNo}</span>
+    ),
+  },
+  {
+    accessorKey: "invoiceDate",
+    header: "Tanggal Invoice",
+    cell: ({ row }) => (
+      <span className="font-mono">{row.original.invoiceDate}</span>
+    ),
+  },
+  {
+    accessorKey: "incompleteDate",
+    header: "Tanggal Incomplete",
+    cell: ({ row }) => (
+      <span className="font-mono">{row.original.incompleteDate}</span>
+    ),
+  },
+  {
+    accessorKey: "channel",
+    header: "Channel",
+    cell: ({ row }) => row.original.channel.trim() || "-",
+  },
+  {
+    accessorKey: "reason",
+    header: "Alasan",
+    cell: ({ row }) => (
+      <span className="block min-w-44 whitespace-normal">
+        {row.original.reason.trim() || "-"}
+      </span>
+    ),
+  },
+  {
+    accessorKey: "qtyIncomplete",
+    header: () => <span className="block text-right">Qty Incomplete</span>,
+    cell: ({ row }) => (
+      <span className="block text-right font-mono tabular-nums">
+        {row.original.qtyIncomplete}
+      </span>
+    ),
+  },
+]
 
 export type ArticleDetailProps = {
-  data: ArticleDetailResponse
+  data: Pick<ArticleDetailResponse, "article" | "lines">
   onBack: () => void
   headingRef?: RefObject<HTMLHeadingElement | null>
   action?: ReactNode
+  tableControls?: boolean
 }
 
 function DetailStatusBadge({ status }: { status: ArticleStatus }) {
@@ -69,10 +119,25 @@ export function ArticleDetail({
   onBack,
   headingRef,
   action,
+  tableControls = false,
 }: ArticleDetailProps) {
   const internalHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const activeHeadingRef = headingRef ?? internalHeadingRef
   const { article, lines } = data
+  const [query, setQuery] = useState("")
+  const [page, setPage] = useState(1)
+  const pageSize = 20
+  const matchingLines = tableControls
+    ? lines.filter((line) =>
+        `${line.invoiceNo} ${line.invoiceDate} ${line.incompleteDate} ${line.channel} ${line.reason}`
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())
+      )
+    : lines
+  const pageCount = Math.max(1, Math.ceil(matchingLines.length / pageSize))
+  const visibleLines = tableControls
+    ? matchingLines.slice((page - 1) * pageSize, page * pageSize)
+    : lines
 
   useEffect(() => {
     activeHeadingRef.current?.focus()
@@ -159,42 +224,61 @@ export function ArticleDetail({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableCaption className="sr-only">
-              Daftar {lines.length} kejadian incomplete untuk SKU {article.sku}{" "}
-              pada {article.batch}.
-            </TableCaption>
-            <TableHeader>
-              <TableRow>
-                <TableHead>No. Invoice</TableHead>
-                <TableHead>Tanggal Invoice</TableHead>
-                <TableHead>Tanggal Incomplete</TableHead>
-                <TableHead>Channel</TableHead>
-                <TableHead>Alasan</TableHead>
-                <TableHead className="text-right">Qty Incomplete</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {lines.map((line) => (
-                <TableRow key={line.id}>
-                  <TableCell className="font-mono font-medium">
-                    {line.invoiceNo}
-                  </TableCell>
-                  <TableCell className="font-mono">{line.invoiceDate}</TableCell>
-                  <TableCell className="font-mono">
-                    {line.incompleteDate}
-                  </TableCell>
-                  <TableCell>{line.channel.trim() || "-"}</TableCell>
-                  <TableCell className="min-w-44 whitespace-normal">
-                    {line.reason.trim() || "-"}
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
-                    {line.qtyIncomplete}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          {tableControls ? (
+            <div className="mb-4 max-w-sm">
+              <label
+                htmlFor="monitoring-occurrence-search"
+                className="mb-2 block text-sm font-medium"
+              >
+                Cari kejadian
+              </label>
+              <Input
+                id="monitoring-occurrence-search"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value)
+                  setPage(1)
+                }}
+                placeholder="Invoice, channel, atau alasan"
+              />
+            </div>
+          ) : null}
+          <DataTable
+            data={visibleLines}
+            columns={occurrenceColumns}
+            getRowId={(line) => line.id}
+            caption={`Daftar ${lines.length} kejadian incomplete untuk SKU ${article.sku} pada ${article.batch}.`}
+          />
+          {tableControls ? (
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                disabled={page <= 1}
+                onClick={() => setPage((value) => value - 1)}
+              >
+                <ChevronLeftIcon data-icon="inline-start" aria-hidden="true" />{" "}
+                Sebelumnya
+              </Button>
+              <span className="text-sm text-muted-foreground">
+                Halaman {page} dari {pageCount} ({matchingLines.length}{" "}
+                kejadian)
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                disabled={page >= pageCount}
+                onClick={() => setPage((value) => value + 1)}
+              >
+                Berikutnya{" "}
+                <ChevronRightIcon data-icon="inline-end" aria-hidden="true" />
+              </Button>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     </section>

@@ -190,6 +190,19 @@ export function createRedisServices({ client, namespace, now = Date.now }) {
 
   // ponytail: global gate serializes low-volume Sheets writes; replace only with approved durable writer queue and fencing.
   const writers = {
+    async owner() {
+      let raw
+      try {
+        raw = await client.get(writerKey())
+      } catch {
+        throw serviceUnavailable()
+      }
+
+      if (raw === null || raw === undefined) return null
+      if (typeof raw !== 'string' || raw.trim() === '') throw serviceUnavailable()
+      return raw
+    },
+
     async acquire(operationId) {
       if (typeof operationId !== 'string' || operationId.trim() === '') {
         throw serviceUnavailable()

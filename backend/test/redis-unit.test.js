@@ -214,6 +214,7 @@ test('error Redis disanitasi menjadi 503 tanpa membocorkan URL atau detail inter
     () => limiter.consume({ bucket: 'login-ip', key: '1.2.3.4', limit: 5, windowSeconds: 60 }),
     () => writers.acquire('op-1'),
     () => writers.release('op-1'),
+    () => writers.owner(),
   ]) {
     await assert.rejects(op, error =>
       error.code === 'SERVICE_UNAVAILABLE' && !error.message.includes('super-secret'))
@@ -263,6 +264,37 @@ test('writers menolak operationId kosong atau non-string dengan 503', async () =
     await assert.rejects(writers.release(badId), { code: 'SERVICE_UNAVAILABLE' })
   }
   assert.equal(client.calls.length, 0)
+})
+
+test('writers.owner reads the gate key, returns null/owner, and 503 on error or blank', async () => {
+  const client = makeFakeRedisClient()
+  const { writers } = createRedisServices({ client, namespace: 'bucket-list:test' })
+
+  assert.equal(await writers.owner(), null)
+
+  await writers.acquire('op-owner')
+  assert.equal(await writers.owner(), 'op-owner')
+  assert.equal(client.calls.at(-1).cmd, 'get')
+  assert.equal(client.calls.at(-1).key, 'bucket-list:test:feedback-writer')
+
+  const failing = {
+    async get() { throw new Error('redis down super-secret') },
+  }
+  const { writers: failingWriters } = createRedisServices({
+    client: failing,
+    namespace: 'bucket-list:test',
+  })
+  await assert.rejects(failingWriters.owner(), error =>
+    error.code === 'SERVICE_UNAVAILABLE' && !error.message.includes('super-secret'))
+
+  const blankClient = {
+    async get() { return '   ' },
+  }
+  const { writers: blankWriters } = createRedisServices({
+    client: blankClient,
+    namespace: 'bucket-list:test',
+  })
+  await assert.rejects(blankWriters.owner(), { code: 'SERVICE_UNAVAILABLE' })
 })
 
 test('createRedisClient membentuk client tanpa koneksi otomatis saat dibuat', () => {

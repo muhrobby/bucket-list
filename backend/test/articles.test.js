@@ -26,6 +26,7 @@ test('dua kejadian invoice sama tetap dua, store lain tidak terlihat, tanpa fiel
   const result = await service.list(principal, parseArticleQuery({}))
   assert.equal(loadCalls, 1)
   assert.equal(result.total, 1)
+  assert.deepEqual(result.storeSummary, { total: 1, done: 0, pending: 1, review: 0 })
   assert.equal(result.page, 1)
   assert.equal(result.pageSize, 20)
   assert.equal(result.fetchedAt, '2026-11-27T00:00:00.000Z')
@@ -109,11 +110,28 @@ test('store A/SKU sama beda batch tidak digabung, urut batch 24 sebelum 23 dan s
   const result = await service.list({ storeCode: 'A492' }, parseArticleQuery({}))
 
   assert.equal(result.total, 2)
+  assert.deepEqual(result.storeSummary, { total: 2, done: 0, pending: 2, review: 0 })
   assert.deepEqual(result.batches, ['Batch : 24-11-2026', 'Batch : 23-11-2026'])
   assert.deepEqual(result.items.map(item => item.id), [
     'A492:0010452528:24-11-2026',
     'A492:0010452528:23-11-2026',
   ])
+
+  const filtered = await service.list({ storeCode: 'A492' }, parseArticleQuery({
+    q: 'tidak-cocok', batch: 'Batch : 24-11-2026', page: '2', pageSize: '1',
+  }))
+  assert.equal(filtered.total, 0)
+  assert.deepEqual(filtered.storeSummary, { total: 2, done: 0, pending: 2, review: 0 })
+
+  const storeB = await service.list({ storeCode: 'B001' }, parseArticleQuery({}))
+  assert.equal(storeB.total, 1)
+  assert.deepEqual(storeB.storeSummary, { total: 1, done: 0, pending: 1, review: 0 })
+
+  const emptyStore = await service.list({ storeCode: 'Z999' }, parseArticleQuery({}))
+  assert.equal(emptyStore.total, 0)
+  assert.deepEqual(emptyStore.items, [])
+  assert.deepEqual(emptyStore.batches, [])
+  assert.deepEqual(emptyStore.storeSummary, { total: 0, done: 0, pending: 0, review: 0 })
 })
 
 test('invoice berbeda pada d2 dihitung invoiceCount 2 dan occurrenceCount 2', async () => {
@@ -354,12 +372,14 @@ test('filter q case-insensitive dan nol awal SKU, batch/status filter, page di l
   const byStatus = await service.list(principal, parseArticleQuery({ status: 'DONE' }))
   assert.equal(byStatus.total, 1)
   assert.equal(byStatus.items[0].sku, '002')
+  assert.deepEqual(byStatus.storeSummary, { total: 2, done: 1, pending: 1, review: 0 })
 
   // q tidak cocok; batch asing; page melebihi total -> items=[], batches tetap scope A
   const noMatch = await service.list(principal, parseArticleQuery({ q: 'tidak-ada' }))
   assert.equal(noMatch.total, 0)
   assert.deepEqual(noMatch.items, [])
   assert.deepEqual(noMatch.batches, ['Batch : 23-11-2026'])
+  assert.deepEqual(noMatch.storeSummary, { total: 2, done: 1, pending: 1, review: 0 })
 
   const foreignBatch = await service.list(principal, parseArticleQuery({ batch: 'Batch : 01-01-2025' }))
   assert.equal(foreignBatch.total, 0)
@@ -370,6 +390,77 @@ test('filter q case-insensitive dan nol awal SKU, batch/status filter, page di l
   assert.equal(outOfRangePage.total, 2)
   assert.deepEqual(outOfRangePage.items, [])
   assert.deepEqual(outOfRangePage.batches, ['Batch : 23-11-2026'])
+})
+
+test('storeSummary menghitung DONE, PENDING, REVIEW lintas batch satu toko dengan satu kali loadBucketSource', async () => {
+  let loadCalls = 0
+  const raw = {
+    dataRows: [
+      DATA_HEADERS,
+      dataRow({
+        ID: 'd1',
+        'Key D': 'event-1',
+        SKU: '001',
+        Batch: 'Batch : 23-11-2026',
+        Status: 'Not Done',
+        'Status Download': '',
+        'Key Unique': 'A492:001:23-11-2026',
+      }),
+      dataRow({
+        ID: 'd2',
+        'Key D': 'event-2',
+        SKU: '002',
+        Batch: 'Batch : 24-11-2026',
+        Status: 'Done',
+        'Status Download': 'NO',
+        'Key Unique': 'A492:002:24-11-2026',
+      }),
+      dataRow({
+        ID: 'd3',
+        'Key D': 'event-3',
+        SKU: '003',
+        Batch: 'Batch : 24-11-2026',
+        Status: 'Done',
+        'Status Download': 'NO',
+        'Key Unique': 'A492:003:24-11-2026',
+      }),
+      dataRow({
+        ID: 'd4',
+        'Key D': 'event-4',
+        'Store Code': 'B001',
+        'Store Name': 'Toko B',
+        SKU: '004',
+        Batch: 'Batch : 24-11-2026',
+        Status: 'Done',
+        'Status Download': 'NO',
+        'Key Unique': 'B001:004:24-11-2026',
+      }),
+    ],
+    inputRows: [
+      INPUT_HEADERS,
+      inputRow({
+        id: 'A492:002:24-11-2026',
+        SKU: '002',
+        Batch: 'Batch : 24-11-2026',
+        'Status Pengerjaan': 'Not Done',
+      }),
+    ],
+  }
+  const service = createArticleService({
+    loadBucketSource: async () => {
+      loadCalls += 1
+      return makeSnapshot(raw)
+    },
+  })
+
+  const filtered = await service.list(
+    { storeCode: 'A492' },
+    parseArticleQuery({ batch: 'Batch : 24-11-2026', status: 'DONE' }),
+  )
+  assert.equal(loadCalls, 1)
+  assert.equal(filtered.total, 1)
+  assert.deepEqual(filtered.items.map(item => item.sku), ['002'])
+  assert.deepEqual(filtered.storeSummary, { total: 3, done: 1, pending: 1, review: 1 })
 })
 
 test('parseArticleQuery menolak query ilegal, duplikat, bracket, angka invalid, dan status asing dengan 400', () => {

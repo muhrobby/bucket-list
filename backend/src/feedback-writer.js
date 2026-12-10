@@ -20,6 +20,11 @@ const INPUT_CELL_COUNT = 20
 const DATA_STATUS_COLUMN_INDEX = 13
 const DATA_DOWNLOAD_STATUS_COLUMN_INDEX = 19
 const AUDIT_STATE_COLUMN_INDEX = 9
+export const MAX_BATCH_GROUPS = 100
+export const MAX_BATCH_SOURCE_ROWS = 500
+export const MAX_BATCH_REQUEST_BYTES = 1024 * 1024
+const CONSERVATIVE_SHEET_ID = 2_147_483_647
+const CONSERVATIVE_AUDIT_ROW_INDEX = 1_000_000
 
 function unavailable() {
   return fault('SERVICE_UNAVAILABLE')
@@ -315,6 +320,127 @@ function validatePlan(plan, expectedOperationId) {
   }
 }
 
+function validatePlans(rawPlans, expectedOperationIds) {
+  if (!Array.isArray(rawPlans) || rawPlans.length !== expectedOperationIds.length) {
+    throw unavailable()
+  }
+  if (rawPlans.length === 0 || rawPlans.length > MAX_BATCH_GROUPS) {
+    throw fault('BATCH_LIMIT_EXCEEDED')
+  }
+
+  const plans = []
+  const groupIds = new Set()
+  const sourceIds = new Set()
+  const rowIndexes = new Set()
+  let totalRows = 0
+  let actorId
+  let pic
+  let createdAt
+
+  for (let index = 0; index < rawPlans.length; index += 1) {
+    const plan = validatePlan(rawPlans[index], expectedOperationIds[index])
+
+    if (groupIds.has(plan.groupId)) throw unavailable()
+    groupIds.add(plan.groupId)
+
+    for (const sourceId of plan.sourceIds) {
+      if (sourceIds.has(sourceId)) throw unavailable()
+      sourceIds.add(sourceId)
+    }
+    for (const rowIndex0 of plan.dataRowIndexes) {
+      if (rowIndexes.has(rowIndex0)) throw unavailable()
+      rowIndexes.add(rowIndex0)
+    }
+
+    if (index === 0) {
+      actorId = plan.actorId
+      pic = plan.pic
+      createdAt = plan.createdAt
+    } else if (
+      plan.actorId !== actorId || plan.pic !== pic || plan.createdAt !== createdAt
+    ) {
+      throw unavailable()
+    }
+
+    totalRows += plan.dataRowIndexes.length
+    plans.push(plan)
+  }
+
+  if (totalRows > MAX_BATCH_SOURCE_ROWS) {
+    throw fault('BATCH_LIMIT_EXCEEDED')
+  }
+
+  return plans
+}
+
+function auditCells(plan) {
+  return [
+    plan.operationId,
+    plan.groupId,
+    plan.actorId,
+    plan.pic,
+    plan.createdAt,
+    plan.sourceVersion,
+    JSON.stringify(plan.sourceIds),
+    plan.payloadHash,
+    JSON.stringify(plan.inputCells),
+  ]
+}
+
+export function buildPreparedBatchRequests(plans, { auditSheetId }) {
+  return plans.map(plan => appendRowRequest(auditSheetId, [...auditCells(plan), 'PREPARED']))
+}
+
+export function buildBusinessBatchRequests(plans, {
+  dataSheetId,
+  inputSheetId,
+  auditSheetId,
+  auditRowIndexes,
+}) {
+  const requests = []
+  for (const plan of plans) {
+    requests.push(appendRowRequest(inputSheetId, plan.inputCells))
+  }
+  for (const plan of plans) {
+    for (const rowIndex0 of plan.dataRowIndexes) {
+      requests.push(statusRequest(dataSheetId, rowIndex0, DATA_STATUS_COLUMN_INDEX, 'Done'))
+      requests.push(statusRequest(dataSheetId, rowIndex0, DATA_DOWNLOAD_STATUS_COLUMN_INDEX, 'NO'))
+    }
+  }
+  for (let index = 0; index < plans.length; index += 1) {
+    requests.push(statusRequest(
+      auditSheetId,
+      auditRowIndexes[index],
+      AUDIT_STATE_COLUMN_INDEX,
+      'COMMITTED',
+    ))
+  }
+  return requests
+}
+
+export function estimateBatchRequestBytes(plans, {
+  dataSheetId = CONSERVATIVE_SHEET_ID,
+  inputSheetId = CONSERVATIVE_SHEET_ID,
+  auditSheetId = CONSERVATIVE_SHEET_ID,
+  auditRowIndex = CONSERVATIVE_AUDIT_ROW_INDEX,
+} = {}) {
+  const preparedRequests = buildPreparedBatchRequests(plans, { auditSheetId })
+  const businessRequests = buildBusinessBatchRequests(plans, {
+    dataSheetId,
+    inputSheetId,
+    auditSheetId,
+    auditRowIndexes: plans.map((_, index) => auditRowIndex + index),
+  })
+  const preparedBytes = Buffer.byteLength(JSON.stringify({ requests: preparedRequests }), 'utf8')
+  const businessBytes = Buffer.byteLength(JSON.stringify({ requests: businessRequests }), 'utf8')
+  return {
+    preparedBytes,
+    businessBytes,
+    maxBytes: Math.max(preparedBytes, businessBytes),
+    fits: preparedBytes <= MAX_BATCH_REQUEST_BYTES && businessBytes <= MAX_BATCH_REQUEST_BYTES,
+  }
+}
+
 function assertJournalClean(entries) {
   const seenOperationIds = new Set()
   for (const entry of entries) {
@@ -328,9 +454,14 @@ function assertJournalClean(entries) {
   }
 }
 
-function verifyAuditEntryReadBack(entries, operationId, expectedState, expectedCells) {
+/**
+ * Verify every expected sibling entry has the exact expected state and cells.
+ * Duplicate operation IDs, missing expected siblings, or any foreign unresolved
+ * entry all mean the outcome cannot be trusted.
+ */
+function verifyAuditEntriesReadBack(entries, expectedById, expectedState) {
   const seenOperationIds = new Set()
-  let match = null
+  const found = new Map()
 
   for (const entry of entries) {
     if (seenOperationIds.has(entry.operationId)) {
@@ -338,11 +469,9 @@ function verifyAuditEntryReadBack(entries, operationId, expectedState, expectedC
     }
     seenOperationIds.add(entry.operationId)
 
-    if (entry.operationId === operationId) {
-      if (entry.state !== expectedState) {
-        throw fault('WRITE_UNCONFIRMED')
-      }
-      if (entry.cells.length !== expectedCells.length) {
+    const expectedCells = expectedById.get(entry.operationId)
+    if (expectedCells !== undefined) {
+      if (entry.state !== expectedState || entry.cells.length !== expectedCells.length) {
         throw fault('WRITE_UNCONFIRMED')
       }
       for (let i = 0; i < expectedCells.length; i += 1) {
@@ -350,16 +479,16 @@ function verifyAuditEntryReadBack(entries, operationId, expectedState, expectedC
           throw fault('WRITE_UNCONFIRMED')
         }
       }
-      match = entry
+      found.set(entry.operationId, entry)
     } else if (entry.state !== 'COMMITTED') {
       throw fault('WRITE_UNCONFIRMED')
     }
   }
 
-  if (!match) {
+  if (found.size !== expectedById.size) {
     throw fault('WRITE_UNCONFIRMED')
   }
-  return match
+  return found
 }
 
 function toFeedbackView(feedback) {
@@ -383,29 +512,30 @@ function compareText(a, b) {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-function verifyCommittedReadBack({ dataRows, inputRows, auditRows, operationId, plan, expectedAuditCells }) {
-  const parsed = parseBucketSource({ dataRows, inputRows })
-
-  // 1) Exact single Input row matching all 20 cells of plan.inputCells
-  const matchingRawInputs = []
+function normalizedInputRow(inputRows, groupId) {
+  let match = null
   for (let i = 1; i < inputRows.length; i += 1) {
     const cells = normalizeFixedRow(inputRows[i], INPUT_CELL_COUNT)
     if (cells === null) continue
-    if (cells[0] === plan.groupId) {
-      matchingRawInputs.push(cells)
-    }
+    if (cells[0] !== groupId) continue
+    if (match !== null) throw fault('WRITE_UNCONFIRMED')
+    match = cells
   }
-  if (matchingRawInputs.length !== 1) {
+  return match
+}
+
+function verifyCommittedPlan({ parsed, inputRows, operationId, plan, expectedAuditById }) {
+  const actualInputCells = normalizedInputRow(inputRows, plan.groupId)
+  if (actualInputCells === null) {
     throw fault('WRITE_UNCONFIRMED')
   }
-  const actualInputCells = matchingRawInputs[0]
   for (let i = 0; i < INPUT_CELL_COUNT; i += 1) {
     if (actualInputCells[i] !== plan.inputCells[i]) {
       throw fault('WRITE_UNCONFIRMED')
     }
   }
 
-  const parsedFeedback = parsed.feedbacks.find(f => f.id === plan.groupId)
+  const parsedFeedback = parsed.feedbacks.find(feedback => feedback.id === plan.groupId)
   if (
     !parsedFeedback
     || parsedFeedback.pic !== plan.pic
@@ -414,7 +544,6 @@ function verifyCommittedReadBack({ dataRows, inputRows, auditRows, operationId, 
     throw fault('WRITE_UNCONFIRMED')
   }
 
-  // 2) Exact Data group scope, IDs, Done/NO statuses, and unchanged non-status content
   const groupRows = parsed.rows.filter(row => row.groupId === plan.groupId)
   if (groupRows.length !== plan.sourceIds.length) {
     throw fault('WRITE_UNCONFIRMED')
@@ -434,20 +563,30 @@ function verifyCommittedReadBack({ dataRows, inputRows, auditRows, operationId, 
   if (sourceVersion(groupRows) !== plan.committedSourceVersion) {
     throw fault('WRITE_UNCONFIRMED')
   }
+  if (!expectedAuditById.has(operationId)) {
+    throw fault('WRITE_UNCONFIRMED')
+  }
 
-  // 3) Exact Audit COMMITTED entry matching operationId, hash, scope, and cells
-  const auditEntries = parseAuditJournal(auditRows)
-  const committedAudit = verifyAuditEntryReadBack(
-    auditEntries,
-    operationId,
-    'COMMITTED',
-    expectedAuditCells,
+  return toFeedbackView(parsedFeedback)
+}
+
+function verifyCommittedReadBackMany({ dataRows, inputRows, auditRows, plans, expectedAudit }) {
+  const parsed = parseBucketSource({ dataRows, inputRows })
+  const feedbacks = plans.map(plan => verifyCommittedPlan({
+    parsed,
+    inputRows,
+    operationId: plan.operationId,
+    plan,
+    expectedAuditById: expectedAudit,
+  }))
+
+  const entries = parseAuditJournal(auditRows)
+  const matched = verifyAuditEntriesReadBack(entries, expectedAudit, 'COMMITTED')
+  const auditRowIndexByOperationId = new Map(
+    [...matched].map(([id, entry]) => [id, entry.rowIndex0]),
   )
 
-  return {
-    auditRowIndex0: committedAudit.rowIndex0,
-    feedback: toFeedbackView(parsedFeedback),
-  }
+  return { feedbacks, auditRowIndexByOperationId }
 }
 
 async function safeRelease(writers, operationId) {
@@ -456,6 +595,129 @@ async function safeRelease(writers, operationId) {
   } catch {
     // Fail-closed: keep gate frozen if release fails.
   }
+}
+
+function verifyInspectArticle({ inputRows, parsed, entry, article, actorId }) {
+  if (!entry || entry.state !== 'COMMITTED') return null
+  if (entry.actorId !== actorId) return null
+  if (entry.groupId !== article.id) return null
+  if (entry.sourceVersion !== article.sourceVersion) return null
+
+  const actualInputCells = normalizedInputRow(inputRows, article.id)
+  if (actualInputCells === null) return null
+  for (let i = 0; i < INPUT_CELL_COUNT; i += 1) {
+    if (actualInputCells[i] !== entry.inputCells[i]) return null
+  }
+
+  const parsedFeedback = parsed.feedbacks.find(feedback => feedback.id === article.id)
+  if (
+    !parsedFeedback
+    || parsedFeedback.pic !== entry.pic
+    || parsedFeedback.createdAt !== entry.createdAt
+  ) {
+    return null
+  }
+
+  const groupRows = parsed.rows.filter(row => row.groupId === article.id)
+  if (groupRows.length !== entry.sourceIds.length) return null
+  const actualIds = groupRows.map(row => row.id).sort(compareText)
+  const expectedIds = [...entry.sourceIds].sort(compareText)
+  for (let i = 0; i < expectedIds.length; i += 1) {
+    if (actualIds[i] !== expectedIds[i]) return null
+  }
+  for (const row of groupRows) {
+    if (row.sourceStatus !== 'Done' || row.downloadStatus !== 'NO') return null
+  }
+  const reverted = groupRows.map(row => ({
+    ...row,
+    sourceStatus: 'Not Done',
+    downloadStatus: '',
+  }))
+  if (sourceVersion(reverted) !== article.sourceVersion) return null
+
+  return toFeedbackView(parsedFeedback)
+}
+
+function evaluateOperationAudit({ operationId, articles, entries, owner = null }) {
+  const prefix = `${operationId}:`
+  const expectedIds = articles.map((_, index) => `${prefix}${index}`)
+  const expectedSet = new Set(expectedIds)
+  const seen = new Set()
+  const byId = new Map()
+
+  for (const entry of entries) {
+    const isOurs = entry.operationId === operationId || entry.operationId.startsWith(prefix)
+    if (seen.has(entry.operationId)) {
+      if (isOurs) {
+        return { state: 'UNCONFIRMED', expectedIds, byId }
+      }
+      continue
+    }
+    seen.add(entry.operationId)
+    if (isOurs) {
+      if (!expectedSet.has(entry.operationId)) {
+        return { state: 'UNCONFIRMED', expectedIds, byId }
+      }
+      byId.set(entry.operationId, entry)
+    }
+  }
+
+  if (byId.size === 0) {
+    const unresolved = entries.some(entry => entry.state !== 'COMMITTED')
+    if (owner === operationId || unresolved) {
+      return { state: 'UNCONFIRMED', expectedIds, byId }
+    }
+    return { state: 'NOT_COMMITTED', expectedIds, byId }
+  }
+  if (byId.size !== articles.length) {
+    return { state: 'UNCONFIRMED', expectedIds, byId }
+  }
+  if (!expectedIds.every(id => byId.get(id)?.state === 'COMMITTED')) {
+    return { state: 'UNCONFIRMED', expectedIds, byId }
+  }
+  return { state: 'READY_FOR_READBACK', expectedIds, byId }
+}
+
+function verifyOperationTables({ actorId, articles, expectedIds, byId, tables }) {
+  let parsed
+  try {
+    parsed = parseBucketSource({ dataRows: tables.dataRows, inputRows: tables.inputRows })
+  } catch {
+    return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0, feedbacks: [] }
+  }
+
+  const feedbacks = []
+  for (let index = 0; index < articles.length; index += 1) {
+    const verified = verifyInspectArticle({
+      inputRows: tables.inputRows,
+      parsed,
+      entry: byId.get(expectedIds[index]),
+      article: articles[index],
+      actorId,
+    })
+    if (verified !== null) {
+      feedbacks.push(verified)
+    }
+  }
+
+  if (feedbacks.length !== articles.length) {
+    return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: feedbacks.length, feedbacks: [] }
+  }
+  return { state: 'COMMITTED', articleCount: articles.length, committedCount: feedbacks.length, feedbacks }
+}
+
+export function verifyExactOperationSet({ operationId, actorId, articles, entries, tables, owner = null }) {
+  const auditCheck = evaluateOperationAudit({ operationId, articles, entries, owner })
+  if (auditCheck.state !== 'READY_FOR_READBACK') {
+    return { state: auditCheck.state, articleCount: articles.length, committedCount: 0, feedbacks: [] }
+  }
+  return verifyOperationTables({
+    actorId,
+    articles,
+    expectedIds: auditCheck.expectedIds,
+    byId: auditCheck.byId,
+    tables,
+  })
 }
 
 export function createFeedbackWriter({
@@ -535,6 +797,226 @@ export function createFeedbackWriter({
     }
   }
 
+  /**
+   * Shared gated engine. Commit one plan or an atomic batch of plans after a
+   * single gate acquisition, a single PREPARED batch, and one business batch.
+   */
+  async function execute({ operationId, mode, preparePlans, inspectCommitted }) {
+    if (!isNonBlankString(operationId) || typeof preparePlans !== 'function') {
+      throw unavailable()
+    }
+
+    const acquired = await writers.acquire(operationId)
+    if (!acquired) {
+      throw fault('WRITE_BUSY')
+    }
+
+    let sheetIds
+    let entries
+    try {
+      sheetIds = await loadSheetIds()
+      entries = await readAuditJournal()
+    } catch (error) {
+      await safeRelease(writers, operationId)
+      throw error
+    }
+
+    // Journal with PREPARED, unrecognized state, or duplicate operationId freezes the gate.
+    assertJournalClean(entries)
+
+    if (typeof inspectCommitted === 'function') {
+      let replay
+      try {
+        const tables = await readBackAllTables()
+        replay = await inspectCommitted({ tables, entries })
+      } catch (error) {
+        await safeRelease(writers, operationId)
+        throw error
+      }
+
+      if (replay === null) {
+        // Prior attempts for this export exist but are not fully verifiable: never retry.
+        const prefix = `${operationId}:`
+        if (entries.some(entry => (
+          entry.operationId === operationId || entry.operationId.startsWith(prefix)
+        ))) {
+          throw fault('WRITE_UNCONFIRMED')
+        }
+      } else {
+        if (typeof replay !== 'object' || !Array.isArray(replay.feedbacks)) {
+          throw fault('WRITE_UNCONFIRMED')
+        }
+        await safeRelease(writers, operationId)
+        return {
+          operationId,
+          state: 'COMMITTED',
+          feedbacks: replay.feedbacks,
+          auditRowIndexByOperationId: new Map(),
+          fetchedAt: new Date(now()).toISOString(),
+          businessTimezone: config.businessTimezone,
+        }
+      }
+    }
+
+    let plans
+    let preparedById
+    let committedById
+    try {
+      const rawPlans = await preparePlans({ operationId })
+      const expectedIds = mode === 'single'
+        ? [operationId]
+        : (Array.isArray(rawPlans) ? rawPlans.map((_, index) => `${operationId}:${index}`) : [])
+      plans = validatePlans(rawPlans, expectedIds)
+
+      // Size guard runs before PREPARED, so an oversize batch writes nothing.
+      const sizing = estimateBatchRequestBytes(plans, {
+        dataSheetId: sheetIds.data,
+        inputSheetId: sheetIds.input,
+        auditSheetId: sheetIds.audit,
+        auditRowIndex: Math.max(entries.length + 1, CONSERVATIVE_AUDIT_ROW_INDEX),
+      })
+      if (!sizing.fits) {
+        throw fault('BATCH_LIMIT_EXCEEDED')
+      }
+
+      preparedById = new Map(plans.map(plan => [plan.operationId, [...auditCells(plan), 'PREPARED']]))
+      committedById = new Map(plans.map(plan => [plan.operationId, [...auditCells(plan), 'COMMITTED']]))
+    } catch (error) {
+      await safeRelease(writers, operationId)
+      throw error
+    }
+
+    // Append N PREPARED audit rows in one preparatory batch (journal only).
+    try {
+      await spreadsheets.batchUpdate({
+        spreadsheetId: config.bucketSpreadsheetId,
+        requestBody: {
+          requests: buildPreparedBatchRequests(plans, { auditSheetId: sheetIds.audit }),
+        },
+      }, { timeout: config.upstreamTimeoutMs, retry: false })
+    } catch {
+      throw fault('WRITE_UNCONFIRMED')
+    }
+
+    let preparedMatches
+    try {
+      const readBack = await readAuditJournal()
+      preparedMatches = verifyAuditEntriesReadBack(readBack, preparedById, 'PREPARED')
+    } catch {
+      throw fault('WRITE_UNCONFIRMED')
+    }
+
+    const businessRequests = buildBusinessBatchRequests(plans, {
+      dataSheetId: sheetIds.data,
+      inputSheetId: sheetIds.input,
+      auditSheetId: sheetIds.audit,
+      auditRowIndexes: plans.map(plan => preparedMatches.get(plan.operationId).rowIndex0),
+    })
+
+    // Single atomic business batchUpdate; never retry non-idempotent append.
+    // If the transport throws/times out, exact read-back below determines the outcome.
+    try {
+      await spreadsheets.batchUpdate({
+        spreadsheetId: config.bucketSpreadsheetId,
+        requestBody: { requests: businessRequests },
+      }, { timeout: config.upstreamTimeoutMs, retry: false })
+    } catch {
+      // Outcome ambiguous until exact read-back confirms or fails below.
+    }
+
+    let confirmed
+    try {
+      confirmed = verifyCommittedReadBackMany({
+        ...(await readBackAllTables()),
+        plans,
+        expectedAudit: committedById,
+      })
+    } catch {
+      // Ambiguous/partial/pending/unreadable: keep gate frozen, never auto-retry or compensate.
+      throw fault('WRITE_UNCONFIRMED')
+    }
+
+    await safeRelease(writers, operationId)
+
+    return {
+      operationId,
+      state: 'COMMITTED',
+      feedbacks: confirmed.feedbacks,
+      auditRowIndexByOperationId: confirmed.auditRowIndexByOperationId,
+      fetchedAt: new Date(now()).toISOString(),
+      businessTimezone: config.businessTimezone,
+    }
+  }
+
+  async function inspectMany({ snapshot } = {}) {
+    if (snapshot === null || typeof snapshot !== 'object') throw unavailable()
+    if (
+      !isNonBlankString(snapshot.id)
+      || !isNonBlankString(snapshot.actorId)
+      || !isNonBlankString(snapshot.storeCode)
+    ) {
+      throw unavailable()
+    }
+    if (
+      !Array.isArray(snapshot.articles)
+      || snapshot.articles.length === 0
+      || snapshot.articles.length > MAX_BATCH_GROUPS
+    ) {
+      throw unavailable()
+    }
+
+    const articles = snapshot.articles.map((article) => {
+      if (
+        article === null || typeof article !== 'object'
+        || !isNonBlankString(article.id)
+        || typeof article.sourceVersion !== 'string'
+        || !HEX64_PATTERN.test(article.sourceVersion)
+      ) {
+        throw unavailable()
+      }
+      return { id: article.id, sourceVersion: article.sourceVersion }
+    })
+
+    let owner
+    let entries
+    try {
+      owner = await writers.owner()
+      entries = await readAuditJournal()
+    } catch {
+      throw fault('SERVICE_UNAVAILABLE')
+    }
+
+    const auditCheck = evaluateOperationAudit({
+      operationId: snapshot.id,
+      articles,
+      entries,
+      owner,
+    })
+    if (auditCheck.state !== 'READY_FOR_READBACK') {
+      return { state: auditCheck.state, articleCount: articles.length, committedCount: 0 }
+    }
+
+    let tables
+    try {
+      tables = await readBackAllTables()
+    } catch {
+      throw fault('SERVICE_UNAVAILABLE')
+    }
+
+    const verified = verifyOperationTables({
+      actorId: snapshot.actorId,
+      articles,
+      expectedIds: auditCheck.expectedIds,
+      byId: auditCheck.byId,
+      tables,
+    })
+    return {
+      state: verified.state,
+      articleCount: verified.articleCount,
+      committedCount: verified.committedCount,
+    }
+  }
+
   return {
     async commit(preparePlan) {
       if (typeof preparePlan !== 'function') {
@@ -546,118 +1028,43 @@ export function createFeedbackWriter({
         throw unavailable()
       }
 
-      const acquired = await writers.acquire(operationId)
-      if (!acquired) {
-        throw fault('WRITE_BUSY')
-      }
-
-      let sheetIds
-      let entries
-      try {
-        sheetIds = await loadSheetIds()
-        entries = await readAuditJournal()
-      } catch (error) {
-        await safeRelease(writers, operationId)
-        throw error
-      }
-
-      // Journal with PREPARED, unrecognized state, or duplicate operationId freezes the gate.
-      assertJournalClean(entries)
-
-      let plan
-      try {
-        const rawPlan = await preparePlan({ operationId })
-        plan = validatePlan(rawPlan, operationId)
-      } catch (error) {
-        await safeRelease(writers, operationId)
-        throw error
-      }
-
-      const baseAuditCells = [
+      const result = await execute({
         operationId,
-        plan.groupId,
-        plan.actorId,
-        plan.pic,
-        plan.createdAt,
-        plan.sourceVersion,
-        JSON.stringify(plan.sourceIds),
-        plan.payloadHash,
-        JSON.stringify(plan.inputCells),
-      ]
-      const preparedCells = [...baseAuditCells, 'PREPARED']
-      const committedAuditCells = [...baseAuditCells, 'COMMITTED']
-
-      try {
-        await spreadsheets.batchUpdate({
-          spreadsheetId: config.bucketSpreadsheetId,
-          requestBody: {
-            requests: [appendRowRequest(sheetIds.audit, preparedCells)],
-          },
-        }, { timeout: config.upstreamTimeoutMs, retry: false })
-      } catch {
-        throw fault('WRITE_UNCONFIRMED')
-      }
-
-      let readBackEntries
-      try {
-        readBackEntries = await readAuditJournal()
-      } catch {
-        throw fault('WRITE_UNCONFIRMED')
-      }
-
-      const preparedEntry = verifyAuditEntryReadBack(
-        readBackEntries,
-        operationId,
-        'PREPARED',
-        preparedCells,
-      )
-
-      const businessRequests = [
-        appendRowRequest(sheetIds.input, plan.inputCells),
-        ...plan.dataRowIndexes.flatMap(rowIndex0 => [
-          statusRequest(sheetIds.data, rowIndex0, DATA_STATUS_COLUMN_INDEX, 'Done'),
-          statusRequest(sheetIds.data, rowIndex0, DATA_DOWNLOAD_STATUS_COLUMN_INDEX, 'NO'),
-        ]),
-        statusRequest(sheetIds.audit, preparedEntry.rowIndex0, AUDIT_STATE_COLUMN_INDEX, 'COMMITTED'),
-      ]
-
-      // Single atomic business batchUpdate; never retry non-idempotent append.
-      // If the transport throws/times out, proceed to uncached read-back to determine outcome (R35).
-      try {
-        await spreadsheets.batchUpdate({
-          spreadsheetId: config.bucketSpreadsheetId,
-          requestBody: { requests: businessRequests },
-        }, { timeout: config.upstreamTimeoutMs, retry: false })
-      } catch {
-        // Outcome ambiguous until exact read-back confirms or fails below.
-      }
-
-      let confirmed
-      try {
-        const tables = await readBackAllTables()
-        confirmed = verifyCommittedReadBack({
-          dataRows: tables.dataRows,
-          inputRows: tables.inputRows,
-          auditRows: tables.auditRows,
-          operationId,
-          plan,
-          expectedAuditCells: committedAuditCells,
-        })
-      } catch {
-        // Ambiguous/partial/pending/unreadable: keep gate frozen, never auto-retry or compensate.
-        throw fault('WRITE_UNCONFIRMED')
-      }
-
-      await safeRelease(writers, operationId)
+        mode: 'single',
+        preparePlans: async ({ operationId: id }) => [await preparePlan({ operationId: id })],
+      })
 
       return {
-        operationId,
-        state: 'COMMITTED',
-        auditRowIndex0: confirmed.auditRowIndex0,
-        feedback: confirmed.feedback,
-        fetchedAt: new Date(now()).toISOString(),
-        businessTimezone: config.businessTimezone,
+        operationId: result.operationId,
+        state: result.state,
+        auditRowIndex0: result.auditRowIndexByOperationId.get(operationId),
+        feedback: result.feedbacks[0],
+        fetchedAt: result.fetchedAt,
+        businessTimezone: result.businessTimezone,
       }
     },
+
+    async commitMany({ operationId, preparePlans, inspectCommitted } = {}) {
+      if (!isNonBlankString(operationId)) {
+        throw unavailable()
+      }
+
+      const result = await execute({
+        operationId,
+        mode: 'many',
+        preparePlans,
+        inspectCommitted,
+      })
+
+      return {
+        operationId: result.operationId,
+        state: result.state,
+        feedbacks: result.feedbacks,
+        fetchedAt: result.fetchedAt,
+        businessTimezone: result.businessTimezone,
+      }
+    },
+
+    inspectMany,
   }
 }

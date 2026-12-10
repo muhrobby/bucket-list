@@ -106,19 +106,18 @@ function mergeOptionalName(current, candidate) {
   return current
 }
 
-export function buildStoreGroups(snapshot, storeCode) {
+function buildGroups(feedbacks, rowsToGroup) {
   const feedbackById = new Map()
-  for (const feedback of snapshot.feedbacks) {
+  for (const feedback of feedbacks) {
     if (feedbackById.has(feedback.id)) {
       throw fault('SERVICE_UNAVAILABLE')
     }
     feedbackById.set(feedback.id, feedback)
   }
 
-  const storeRows = snapshot.rows.filter(row => row.storeCode === storeCode)
   const rowsByGroup = new Map()
 
-  for (const row of storeRows) {
+  for (const row of rowsToGroup) {
     const existing = rowsByGroup.get(row.groupId)
     if (!existing) {
       rowsByGroup.set(row.groupId, {
@@ -198,12 +197,38 @@ export function buildStoreGroups(snapshot, storeCode) {
   return { groups, groupsById, batches }
 }
 
+export function buildStoreGroups(snapshot, storeCode) {
+  return buildGroups(snapshot.feedbacks, snapshot.rows.filter(row => row.storeCode === storeCode))
+}
+
+export function buildMonitoringGroups(snapshot) {
+  return buildGroups(snapshot.feedbacks, snapshot.rows)
+}
+
+export function toArticleLines(rows) {
+  return rows.map(row => ({
+    id: row.id,
+    invoiceNo: row.invoiceNo,
+    invoiceDate: row.invoiceDate,
+    incompleteDate: row.incompleteDate,
+    channel: row.channel,
+    reason: row.reason,
+    qtyIncomplete: row.qtyIncomplete,
+  }))
+}
+
 export function createArticleService({ loadBucketSource }) {
   return {
     async list(principal, query) {
       const storeCode = requirePrincipalStoreCode(principal)
       const snapshot = await loadBucketSource()
       const { groups, batches } = buildStoreGroups(snapshot, storeCode)
+
+      const storeSummary = { total: groups.length, done: 0, pending: 0, review: 0 }
+      const summaryKeys = { DONE: 'done', PENDING: 'pending', REVIEW: 'review' }
+      for (const { summary } of groups) {
+        storeSummary[summaryKeys[summary.status]] += 1
+      }
 
       const qLower = query.q.toLowerCase()
       const filtered = groups.filter(({ summary }) => {
@@ -227,6 +252,7 @@ export function createArticleService({ loadBucketSource }) {
       return {
         items,
         batches,
+        storeSummary,
         page: query.page,
         pageSize: query.pageSize,
         total: filtered.length,
@@ -248,15 +274,7 @@ export function createArticleService({ loadBucketSource }) {
 
       assertStoreScope(principal, entry.summary.storeCode)
 
-      const lines = entry.rows.map(row => ({
-        id: row.id,
-        invoiceNo: row.invoiceNo,
-        invoiceDate: row.invoiceDate,
-        incompleteDate: row.incompleteDate,
-        channel: row.channel,
-        reason: row.reason,
-        qtyIncomplete: row.qtyIncomplete,
-      }))
+      const lines = toArticleLines(entry.rows)
 
       return {
         article: entry.summary,

@@ -33,9 +33,17 @@ export type ArticleLine = {
   qtyIncomplete: string
 }
 
+export type StoreSummary = {
+  total: number
+  done: number
+  pending: number
+  review: number
+}
+
 export type ArticleListResponse = {
   items: ArticleSummary[]
   batches: string[]
+  storeSummary: StoreSummary | null
   page: number
   pageSize: number
   total: number
@@ -95,14 +103,14 @@ function isArticleStatus(value: unknown): value is ArticleStatus {
   return value === "PENDING" || value === "DONE" || value === "REVIEW"
 }
 
-function isIsoTimestamp(value: unknown): value is string {
+export function isIsoTimestamp(value: unknown): value is string {
   if (typeof value !== "string" || !ISO_TIMESTAMP_PATTERN.test(value)) {
     return false
   }
   return !Number.isNaN(Date.parse(value))
 }
 
-function parseArticleSummary(value: unknown): ArticleSummary {
+export function parseArticleSummary(value: unknown): ArticleSummary {
   if (!isRecord(value)) {
     throw invalidResponse()
   }
@@ -152,7 +160,7 @@ function parseArticleSummary(value: unknown): ArticleSummary {
   }
 }
 
-function parseArticleLine(value: unknown): ArticleLine {
+export function parseArticleLine(value: unknown): ArticleLine {
   if (!isRecord(value)) {
     throw invalidResponse()
   }
@@ -204,13 +212,57 @@ export function articleListPath(filters: Filters): string {
   })}`
 }
 
+export function formatProgress(
+  done: number,
+  total: number,
+  zeroFallback = "—"
+): string {
+  if (total === 0) return zeroFallback
+  const rounded = Math.round((done * 1000) / total)
+  return (
+    new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(
+      (done === total ? 1000 : Math.min(999, rounded)) / 10
+    ) + "%"
+  )
+}
+
+function parseStoreSummary(value: unknown): StoreSummary | null {
+  if (value === undefined) {
+    return null
+  }
+  if (!isRecord(value)) {
+    throw invalidResponse()
+  }
+
+  const { total, done, pending, review } = value
+  if (
+    !isCount(total) ||
+    !isCount(done) ||
+    !isCount(pending) ||
+    !isCount(review) ||
+    total !== done + pending + review
+  ) {
+    throw invalidResponse()
+  }
+
+  return { total, done, pending, review }
+}
+
 export function parseArticleList(value: unknown): ArticleListResponse {
   if (!isRecord(value)) {
     throw invalidResponse()
   }
 
-  const { items, batches, page, pageSize, total, fetchedAt, businessTimezone } =
-    value
+  const {
+    items,
+    batches,
+    storeSummary,
+    page,
+    pageSize,
+    total,
+    fetchedAt,
+    businessTimezone,
+  } = value
 
   if (
     !Array.isArray(items) ||
@@ -235,10 +287,12 @@ export function parseArticleList(value: unknown): ArticleListResponse {
   }
 
   const parsedItems = items.map(parseArticleSummary)
+  const parsedStoreSummary = parseStoreSummary(storeSummary)
 
   return {
     items: parsedItems,
     batches: parsedBatches,
+    storeSummary: parsedStoreSummary,
     page,
     pageSize,
     total,

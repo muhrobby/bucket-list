@@ -5,6 +5,7 @@ import {
   ARTICLE_STATUS_LABELS,
   articleDetailPath,
   articleListPath,
+  formatProgress,
   parseArticleDetail,
   parseArticleList,
   type ArticleDetailResponse,
@@ -120,6 +121,39 @@ test("parseArticleList dan parseArticleDetail mempertahankan nol awal, decimal s
   assert.equal("uploadBy" in parsedList.items[0], false)
   assert.equal("extraRoot" in parsedList, false)
   assert.deepEqual(parsedList.batches, ["Batch : 23-11-2026"])
+  assert.equal(parsedList.storeSummary, null)
+
+  const parsedWithSummary = parseArticleList({
+    ...listFixture,
+    storeSummary: {
+      total: 150,
+      done: 20,
+      pending: 127,
+      review: 3,
+      extraField: "ignored",
+    },
+  })
+  assert.deepEqual(parsedWithSummary.storeSummary, {
+    total: 150,
+    done: 20,
+    pending: 127,
+    review: 3,
+  })
+  assert.equal("extraField" in (parsedWithSummary.storeSummary ?? {}), false)
+
+  const parsedZeroSummary = parseArticleList({
+    ...listFixture,
+    items: [],
+    batches: [],
+    total: 0,
+    storeSummary: { total: 0, done: 0, pending: 0, review: 0 },
+  })
+  assert.deepEqual(parsedZeroSummary.storeSummary, {
+    total: 0,
+    done: 0,
+    pending: 0,
+    review: 0,
+  })
 
   const parsedDetail: ArticleDetailResponse = parseArticleDetail({
     ...detailFixture,
@@ -189,11 +223,40 @@ test("parseArticleList menolak payload malformed dengan SessionError INVALID_RES
     { ...listFixture, items: [{ ...summaryFixture, totalQtyIncomplete: "0" }] },
     { ...listFixture, items: [{ ...summaryFixture, totalQtyIncomplete: "-1" }] },
     { ...listFixture, items: [{ ...summaryFixture, totalQtyIncomplete: 3.5 }] },
+    {
+      ...listFixture,
+      storeSummary: { total: 150, done: 20, pending: 127, review: 4 },
+    },
+    {
+      ...listFixture,
+      storeSummary: { total: "150", done: 20, pending: 127, review: 3 },
+    },
+    {
+      ...listFixture,
+      storeSummary: { total: 1, done: -1, pending: 2, review: 0 },
+    },
+    {
+      ...listFixture,
+      storeSummary: { total: 1.5, done: 0.5, pending: 1, review: 0 },
+    },
+    { ...listFixture, storeSummary: null },
+    { ...listFixture, storeSummary: [] },
+    { ...listFixture, storeSummary: "150" },
   ]
 
   for (const payload of invalidPayloads) {
     assertInvalidResponse(() => parseArticleList(payload))
   }
+})
+
+test("formatProgress memformat 0/0, 20/150, hampir penuh 99,9%, dan penuh 100%", () => {
+  assert.equal(formatProgress(0, 0), "—")
+  assert.equal(formatProgress(0, 0, "0%"), "0%")
+  assert.equal(formatProgress(0, 150, "0%"), "0%")
+  assert.equal(formatProgress(20, 150, "0%"), "13,3%")
+  assert.equal(formatProgress(9999, 10000, "0%"), "99,9%")
+  assert.equal(formatProgress(1499, 1500, "0%"), "99,9%")
+  assert.equal(formatProgress(150, 150, "0%"), "100%")
 })
 
 test("parseArticleDetail menolak payload malformed, jumlah lines tidak cocok, dan ID line duplikat", () => {

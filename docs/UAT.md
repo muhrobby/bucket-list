@@ -18,7 +18,7 @@ Acuan:
 - [PRD](prd.md) dan [flow](flow.md): konteks bisnis; keputusan terbaru pada memory/plan mengoreksi ketentuan lama yang belum diselaraskan, termasuk tidak menampilkan nilai uang.
 - [Plan auth](superpowers/plans/2026-11-27-fr01-fr02-auth-store.md): R15.
 - [Plan artikel](superpowers/plans/2026-11-27-fr07-fr08-artikel-store.md): R48–R50.
-- [Plan feedback](superpowers/plans/2026-11-28-fr09-fr10-fr11-feedback-store.md): R61, R65–R68.
+- [Plan feedback](superpowers/plans/2026-11-28-fr09-fr10-fr11-feedback-store.md): R61, R65–R68; [Offline Feedback Excel](superpowers/plans/2026-11-29-offline-feedback-excel.md): Task 9; [Offline Feedback Excel Progresif](superpowers/plans/2026-12-10-offline-feedback-excel-progresif.md): Task 5.
 - [Plan UI Store](superpowers/plans/2026-11-29-store-feedback-ui-improvements.md): Task 4 Step 3.
 
 ## 2. Identitas pelaksanaan
@@ -156,6 +156,112 @@ Jalankan tiap skenario UX relevan pada lebar **360, 768, dan 1280 px**. Catat PA
 | EMB-03 | Operator periksa response header staging dan bundle publik | Data privat `Cache-Control: no-store`; CSP frontend membatasi resource/connect-src/frame-ancestors approved; tidak ada wildcard/null origin atau secret backend dalam bundle | NOT RUN |
 | UX-04 | Jalankan development StrictMode; ganti artikel cepat, reload dan logout saat GET pending | Cleanup/abort benar; tidak ada data sesi/kelompok lama; StrictMode tidak menyebabkan POST otomatis | NOT RUN |
 
+## 9A. Offline Feedback Excel
+
+Skenario Excel desktop dan batas operator tetap gate manual. Automated Node tests bukan bukti kompatibilitas desktop Excel, browser, embed, atau write staging.
+
+| ID | Langkah | Hasil wajib | Status |
+|---|---|---|---|
+| EXL01 | Export dua artikel PENDING dengan SKU/dokumen nol awal; buka di Excel desktop | Dropdown H/K berfungsi; source terkunci; teks/nol awal utuh | NOT RUN |
+| EXL02 | Ketik lalu paste TP/SLoc asing | Input invalid ditolak; seluruh file ditolak server-side tanpa write | NOT RUN |
+| EXL03 | Coba field wajib kosong/asing pada setiap cabang TP dan alasan | Issue per kolom benar; nol tersimpan | NOT RUN |
+| EXL04 | Perbaiki workbook koreksi dan upload ulang | Input aman dipertahankan; dropdown utuh; preview valid | NOT RUN |
+| EXL05 | Sortir, hapus/tambah/duplikasi baris, ubah source/header/metadata | Sortir diterima; tamper dan membership invalid ditolak | NOT RUN |
+| EXL06 | 100 baris, baris terakhir invalid | Seluruh file ditolak; tidak ada PREPARED atau business write | NOT RUN |
+| EXL07 | Konfirmasi valid dua kali; submit online saat preview | Tepat satu batch; replay tidak menggandakan; stale preview ditolak | NOT RUN |
+| EXL08 | Putuskan koneksi saat confirm, reload, periksa status | Tidak ada POST otomatis; ambiguity tetap terkunci; hanya COMMITTED membuka lock | NOT RUN |
+| EXL09 | Expire export/preview atau evict snapshot Redis | Pesan re-export/revalidate; tidak mempercayai metadata file | NOT RUN |
+| EXL10 | Download otomatis diblokir di Google Sites iframe | Download manual tetap tersedia; UI tidak mengaku download sukses | NOT RUN |
+| EXL11 | Keyboard/screenreader dan lebar 360/768/1280 | Label/fokus/scroll/close sesuai; tidak ada request ganda | NOT RUN |
+| EXL12 | 100 artikel/500 source rows, ZIP berbahaya dan timeout pada container 384 MiB | Batas ditegakkan; server tetap sehat | NOT RUN |
+| EXL13 | Dua instance API berbagi Redis; batch berbarengan submit online | Satu writer; tak ada partial write atau auto-unlock | NOT RUN |
+
+## 9B. Offline Feedback Excel Progresif dan Kartu Ringkasan
+
+Skenario desktop Excel, browser/embed, kapasitas, dan operator staging pada bagian ini adalah **gate rilis manual** untuk [Offline Feedback Excel Progresif](superpowers/plans/2026-12-10-offline-feedback-excel-progresif.md). Seluruh skenario manual di bawah berstatus `NOT RUN` sampai dijalankan nyata pada salinan staging yang disetujui. Automated checks dicatat terpisah sebagai baseline regresi kode dan **bukan** bukti kompatibilitas Excel desktop, browser/embed, kapasitas kontainer, atau write Google Sheets/Redis staging.
+
+### Baseline verifikasi otomatis (terpisah dari UAT manual)
+
+Baseline berikut dijalankan pada working tree `stg` sebelum eksekusi UAT staging:
+
+| Pemeriksaan | Hasil | Catatan |
+|---|---|---|
+| `npm --prefix backend test` | PASS (285/285) | 0 fail, 0 skipped (~26,9 dtk) |
+| `npm --prefix frontend run test:auth` | PASS (25/25) | 0 fail |
+| `npm --prefix frontend run test:articles` | PASS (5/5) | 0 fail |
+| `npm --prefix frontend run test:feedback` | PASS (15/15) | 0 fail |
+| `npm --prefix frontend run test:feedback-import` | PASS (30/30) | 0 fail |
+| `npm --prefix frontend run test:monitoring` | PASS (1/1) | 0 fail |
+| `npm --prefix frontend run lint` | PASS | `eslint .` tanpa error/warning |
+| `npm --prefix frontend run build` | PASS | `tsc -b && vite build` (2628 modul; catatan warning ukuran chunk `index-*.js` >500 kB) |
+| `git diff --check` | PASS | Tidak ada masalah whitespace/patch |
+| `npm --prefix backend audit --omit=dev` | 8 temuan transitif (6 moderate, 2 high) | Seluruhnya transitif via `exceljs@4.4.0`: existing `uuid <11.1.1` (moderate), serta `unzipper <=0.12.3` (high) dan `glob <=14.0.5` (moderate). `jszip@3.10.2` 0 temuan. Tidak dilakukan `--force` upgrade. |
+| `npm --prefix backend run test:redis` | NOT RUN | Tidak ada Redis uji terisolasi yang disetujui pada lingkungan lokal (`backend/.env.test` tidak ada). |
+
+### Fixture dan ukuran wajib
+
+| Kode | Isi / Ukuran |
+|---|---|
+| P1 | 150 artikel `PENDING` lintas batch: 20 valid + 10 invalid + 120 kosong (putaran 1 → preview 20 → simpan 20 → file lanjutan 130) |
+| P2 | 200 artikel lintas batch/filter (1 XLSX `feedback-toko.xlsx`), mencakup SKU/dokumen nol awal, `DONE`, dan `REVIEW` |
+| P3 | 250 artikel (batas atas 1 XLSX) dan 251+ artikel (1 ZIP `feedback-toko.zip` berisi `feedback-001.xlsx`, `feedback-002.xlsx`, dst.) |
+| P4 | Toko terbesar di staging, data teks panjang/maksimum, 2 export paralel, dan koreksi terbesar (termasuk skenario melampaui 2 MiB / ZIP koreksi) |
+| P5 | 100 grup / 500 baris Data sumber untuk satu batch bisnis (cap internal 1 MiB) |
+| P6 | Grup `PENDING` dengan >500 baris Data sumber (harus masuk `Status Artikel` bertanda `Perlu penanganan operator`) |
+| P7 | Workbook v1 lama (memicu `409 LEGACY_TEMPLATE`) dan snapshot/file koreksi kedaluwarsa (`404`) |
+
+### Kartu ringkasan toko (4 kartu lintas batch)
+
+| ID | Langkah | Hasil wajib | Status |
+|---|---|---|---|
+| SUM-01 | Login toko dengan data lintas batch berisi `DONE`, `PENDING`, `REVIEW`; uji juga toko 0 artikel dan hampir penuh (mis. 999/1000) | Tampil 4 kartu tepat sebelum daftar: Total Artikel (`Semua batch toko`), Selesai (`Feedback tersimpan`), Belum Feedback (`pending + review` dengan breakdown `N siap diisi · M perlu review` bila `REVIEW > 0`), Progress (`id-ID`, maks. 1 desimal, `0%` saat kosong, cap `99,9%` sebelum penuh, `100%` hanya jika `done === total > 0`) | NOT RUN |
+| SUM-02 | Terapkan pencarian nihil, filter batch/status, dan pindah halaman 2 | Keempat kartu tetap tampil saat tabel terfilter kosong dan angka tidak berubah oleh filter/pencarian/pagination; filter tabel `Belum Feedback` tetap menyaring `PENDING` | NOT RUN |
+| SUM-03 | Simpan feedback (online dan Excel progresif), lalu tekan Refresh; uji juga respons backend tanpa `storeSummary` | Tidak ada kenaikan optimistik dari receipt sebelum snapshot sumber membuktikan; saat `storeSummary` absen tampil `Ringkasan belum tersedia` (bukan angka nol) | NOT RUN |
+| SUM-04 | Uji keyboard, screenreader, kontras, dan lebar **360, 768, dan 1280 px** | Progress bar berlabel terbaca screenreader; hirarki angka dan breakdown jelas tanpa teks terpotong di ketiga ukuran (catat hasil per ukuran) | NOT RUN |
+
+### UAT Excel desktop progresif
+
+| ID | Langkah | Hasil wajib | Status |
+|---|---|---|---|
+| PRO-01 | Terapkan filter/pencarian, lalu klik `Unduh Semua Artikel Toko` pada P2 (200 artikel lintas batch); buka di Excel desktop | Mengabaikan filter/pagination; menghasilkan 1 XLSX `feedback-toko.xlsx`; SKU/dokumen nol awal utuh; sheet `Feedback` kolom A:G terkunci, H:O dropdown/teks bekerja; `DONE`/`REVIEW` masuk sheet terkunci `Status Artikel` | NOT RUN |
+| PRO-02 | Unduh toko P3 (251+ artikel); ekstrak `feedback-toko.zip` dan upload tiap bagian (`feedback-001.xlsx`, dst.); coba upload ZIP luar langsung | 1 ZIP berisi seluruh XLSX bernomor; tiap bagian editable mandiri dan bisa diupload setelah diekstrak; ZIP luar ditolak saat diupload; tidak memicu banyak unduhan browser per bagian | NOT RUN |
+| PRO-03 | Pada P1 (150 artikel), isi 20 valid + 10 invalid + biarkan 120 kosong; upload, cek preview, konfirmasi simpan, buka file lanjutan | Preview menampilkan tepat 20 siap simpan dan 130 tersisa; konfirmasi menyimpan tepat 20; file lanjutan berisi tepat 130 (10 invalid membawa alasan di `Kesalahan` + teks aman tanpa formula aktif; 120 kosong tanpa tanda kesalahan) | NOT RUN |
+| PRO-04 | Putaran kedua: isi dan upload file lanjutan 130; uji juga upload ulang file asli 150 sesudah commit | File lanjutan diproses normal untuk sisa artikel; upload ulang file asli melewati yang sudah `DONE` (`skippedCount`) tanpa menulis duplikasi feedback | NOT RUN |
+| PRO-05 | Upload workbook template v1 lama melalui UI progresif | Server membalas `409 LEGACY_TEMPLATE` (header `X-Feedback-Legacy-Export-Id` untuk owner terverifikasi) dan frontend fallback ke validasi all-or-nothing v1 tanpa write parsial | NOT RUN |
+| PRO-06 | Unduh toko dengan fixture P6 (grup `PENDING` >500 baris sumber) | Grup tampil di sheet terkunci `Status Artikel` bertanda `Perlu penanganan operator`, tidak dipecah lintas file, dan jumlahnya tampil di dialog | NOT RUN |
+| PRO-07 | Isi input teks panjang mendekati batas field/file dan uji koreksi berukuran besar (P4) | Batas upload 2 MiB ditegakkan; jika hasil koreksi melebihi 2 MiB, server mengirim ZIP koreksi (`feedback-<uuid>-lanjutan.zip`) lengkap tanpa mengirim potongan sebagai sukses | NOT RUN |
+| PRO-08 | Uji file koreksi/snapshot kedaluwarsa atau ter-evict di Redis (P7) | Respons `404` menampilkan petunjuk unduh ulang; UI **tidak** menyatakan `404` berarti feedback belum tersimpan; bila hasil write ambigu, operator memeriksa jurnal | NOT RUN |
+
+### UAT browser, embed, dan recovery UI progresif
+
+| ID | Langkah | Hasil wajib | Status |
+|---|---|---|---|
+| PRO-09 | Jalankan ekspor dan konfirmasi di iframe Google Sites staging dengan unduhan otomatis diblokir browser/iframe | Tombol manual `Unduh File Lanjutan` tetap tersedia; UI tidak mengklaim file sudah terunduh | NOT RUN |
+| PRO-10 | Setelah konfirmasi (sukses maupun timeout/putus koneksi), lakukan refresh daftar artikel dan reload penuh halaman | Dialog tetap stabil saat refresh; tombol manual `Unduh File Lanjutan` tetap tersedia sesudah refresh/reload; recovery pasca-reload hanya memanggil `GET /operations/:previewId/status` (read-only) tanpa POST otomatis, dan menjaga lock hingga `COMMITTED` terbukti | NOT RUN |
+| PRO-11 | Filter tabel hingga hasil kosong, lalu buka dialog Excel progresif dan unduh/upload | Kartu ringkasan dan tombol `Unduh Semua Artikel Toko` tetap tersedia serta mengunduh seluruh artikel toko lintas batch | NOT RUN |
+| PRO-12 | Uji navigasi keyboard (Tab/Shift+Tab/Enter/Escape), fokus, screenreader, dan tata letak dialog/kartu pada **360, 768, dan 1280 px** | Tidak ada kontrol terpotong, fokus terjaga di dialog, label terbaca, tombol rounded sesuai desain; catat status per lebar layar | NOT RUN |
+
+### UAT operator staging, kapasitas, dan matriks risiko rilis
+
+| ID | Langkah | Hasil wajib | Status |
+|---|---|---|---|
+| PRO-OPS-01 | Ukur waktu, RSS backend, dan perilaku browser pada 200, 250, 251, toko terbesar, data maksimum, 2 export paralel, dan koreksi terbesar (P2–P4) | Seluruh operasi selesai di bawah timeout binary 60 detik dan tidak OOM pada limit kontainer target; satu job generasi aktif per proses (429 `FILE_PROCESSING_BUSY` + `Retry-After` saat sibuk); tidak pernah mengirim potongan sebagai sukses | NOT RUN |
+| PRO-OPS-02 | Jalankan simpan 100 grup / 500 baris sumber (P5) pada Google Sheets staging dengan cap internal 1 MiB, simulasi ketidakpastian transport, dan 2 instance API | Maksimal satu `spreadsheets.batchUpdate` bisnis per konfirmasi; koordinasi single-writer AppSheet dan recovery operator berjalan sesuai prosedur G6/OPS-07 | NOT RUN |
+| PRO-OPS-03 | Uji replay confirm, crash/timeout setelah commit, dan download file lanjutan gagal | Read-back tepat-set dan fail-closed mencegah duplikasi; projection recovery tersimpan sebelum write; koreksi dapat diunduh ulang secara read-only tanpa upload ulang; jumlah Selesai tidak naik sebelum sumber membuktikan | NOT RUN |
+| PRO-OPS-04 | Uji perubahan sumber/master antara validate dan confirm | Server memvalidasi ulang freshness di bawah writer gate; menolak `409 IMPORT_PREVIEW_STALE` sebelum `PREPARED` tanpa write parsial | NOT RUN |
+| PRO-OPS-05 | Pantau memori dan evictions Redis staging saat beban paket progresif dan TTL habis | Batas 512 KiB/record dan 8 MiB/paket ditegakkan; TTL asli tidak diperpanjang; petunjuk unduh ulang tampil saat expired/evicted; write ambigu direkonsiliasi lewat jurnal tanpa menganggap 404 = belum tersimpan | NOT RUN |
+| PRO-OPS-06 | Verifikasi ukuran paket untuk **toko terbesar** di staging/target rilis | Jika toko terbesar muat dalam batas paket, catat ukuran aktual; **jika melebihi batas (`413 EXPORT_PACKAGE_TOO_LARGE`), tahan rilis untuk toko tersebut** sampai ada jalur unduh lengkap dengan pemecahan lanjut atau jalur operator tervalidasi | NOT RUN |
+
+#### Matriks risiko rilis (ringkasan verifikasi Task 5)
+
+| Risiko | Mitigasi & bukti wajib | Skenario | Status |
+|---|---|---|---|
+| CPU/memori backend dan browser (200+ artikel, teks panjang, export paralel) | Split 250, byte budget (XLSX ≤2 MiB, ZIP ≤16 MiB, maks. 40 bagian), local generation slot, account/store limiter, ZIP dibangun sekali dari bagian bounded. Ukur waktu/RSS/klien pada 200, 250, 251, toko terbesar, data maks., 2 export paralel, koreksi terbesar (<60 dtk, tanpa OOM); jangan kirim potongan sebagai sukses. | PRO-01, PRO-02, PRO-07, PRO-OPS-01, PRO-OPS-06 | NOT RUN |
+| Sheets quota/timeout atau AppSheet menulis bersamaan | Snapshot/reads bersama, 1 batch bisnis/putaran (maks. 100 grup, 500 baris, cap internal 1 MiB). Ukur staging 100 grup/500 baris, transport ambigu, 2 instance; koordinasi single-writer AppSheet & recovery operator wajib. | PRO-OPS-02, OPS-07, OPS-09 | NOT RUN |
+| Feedback ganda, input hilang, atau status hijau palsu | Read-back tepat-set, fail-closed, projection recovery sebelum write, koreksi read-only ulang, revalidasi freshness. Uji replay, crash/timeout, download gagal; jangan menaikkan Selesai sebelum sumber membuktikan. | SUM-03, PRO-03, PRO-04, PRO-10, PRO-OPS-03, PRO-OPS-04 | NOT RUN |
+| Status `REVIEW` rancu, data filter menyesatkan, koreksi tertutup refresh | Breakdown pada kartu, label scope semua batch, dialog stabil saat refresh, tombol unduh manual, format `id-ID`, uji keyboard/fokus di 360/768/1280 px. | SUM-01, SUM-02, SUM-04, PRO-09, PRO-10, PRO-11, PRO-12 | NOT RUN |
+| Redis penuh/TTL habis saat file masih dipegang | Batas 512 KiB/record dan 8 MiB/paket, TTL asli tidak diperpanjang, pantau memori/evictions staging, petunjuk unduh ulang, recovery jurnal bila write ambigu; jangan menyatakan 404 berarti belum tersimpan. | PRO-08, PRO-OPS-05 | NOT RUN |
+
 ## 10. Pengukuran target respons <1 detik
 
 Cache sudah dibuat, tetapi target belum terbukti. Usulan acceptance berikut perlu disahkan pemilik sebelum hasil dinilai; jangan mengubah definisi sesudah pengukuran untuk meloloskan target.
@@ -202,6 +308,9 @@ Severity: **Critical** untuk kebocoran lintas toko, bypass akses, kehilangan/dup
 | R67 | OPS-08/09, konflik eksternal dan single-writer G6 | NOT RUN |
 | R50/R68 dan embed auth | EMB, UAT direct/iframe approved, mobile/storage/expiry | NOT RUN |
 | Target <1 detik | Definisi disahkan dan PERF terukur pada volume representatif | NOT RUN |
+| Ringkasan Toko (4 kartu) | SUM-01 s.d. SUM-04; lintas batch, breakdown REVIEW, format `id-ID`, tanpa kenaikan optimistik, 360/768/1280 px | NOT RUN |
+| Offline Feedback Excel Progresif (Desktop & Browser/Embed) | PRO-01 s.d. PRO-12; 200/251+ ZIP, 150→20+130, putaran kedua, legacy v1, >500 operator, koreksi kedaluwarsa, Google Sites embed, refresh/reload recovery | NOT RUN |
+| Kapasitas & Operator Staging Progresif | PRO-OPS-01 s.d. PRO-OPS-06; ukur 200/250/251/toko terbesar/2 paralel (<60 dtk, tanpa OOM), 100 grup/500 baris (cap 1 MiB), 2 instance, Redis memori/evictions, single-writer AppSheet, dan gate kapasitas toko terbesar (`413 EXPORT_PACKAGE_TOO_LARGE` menahan rilis toko terdampak) | NOT RUN |
 
 Syarat penerimaan:
 
