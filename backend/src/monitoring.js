@@ -5,7 +5,7 @@ import { toFeedbackView } from './feedback.js'
 
 export function parseMonitoringQuery(kind, query) {
   const keys = kind === 'summary' ? ['batch']
-    : kind === 'list' ? ['batch', 'storeCode', 'status', 'page', 'pageSize'] : ['batch', 'storeCode']
+    : kind === 'list' ? ['batch', 'storeCode', 'status', 'q', 'page', 'pageSize'] : ['batch', 'storeCode']
   if (!query || typeof query !== 'object' || Array.isArray(query)) throw fault('INVALID_REQUEST')
   for (const [key, value] of Object.entries(query)) {
     if (!keys.includes(key) || typeof value !== 'string' || value === '') throw fault('INVALID_REQUEST')
@@ -15,10 +15,10 @@ export function parseMonitoringQuery(kind, query) {
   if (kind === 'summary') return { batch }
   if (typeof storeCode !== 'string' || !storeCode.trim() || storeCode.length > 256) throw fault('INVALID_REQUEST')
   if (kind === 'detail') return { batch, storeCode }
-  const { page, pageSize } = parseArticleQuery({ page: query.page ?? '1', pageSize: query.pageSize ?? '20' })
+  const { q, page, pageSize } = parseArticleQuery({ q: query.q ?? '', page: query.page ?? '1', pageSize: query.pageSize ?? '20' })
   const status = query.status ?? 'ALL'
   if (!['ALL', 'DONE', 'PENDING'].includes(status)) throw fault('INVALID_REQUEST')
-  return { batch, storeCode, status, page, pageSize }
+   return { batch, storeCode, status, q, page, pageSize }
 }
 
 const statusKey = { DONE: 'done', PENDING: 'pending', REVIEW: 'review' }
@@ -49,9 +49,10 @@ export function createMonitoringService({ loadBucketSource }) {
       const stores = Array.from(byStore.values()).sort((a, b) => a.storeCode < b.storeCode ? -1 : a.storeCode > b.storeCode ? 1 : 0)
       return { batches, activeBatch, stores, ...meta }
     },
-    async list({ batch, storeCode, status = 'ALL', page, pageSize }) {
+    async list({ batch, storeCode, status = 'ALL', q = '', page, pageSize }) {
       const { groups, meta } = await read()
-      const items = groups.map(group => group.summary).filter(item => item.batch === batch && item.storeCode === storeCode && (status === 'ALL' || item.status === status || (status === 'PENDING' && item.status === 'REVIEW')))
+      const qLower = q.toLowerCase()
+      const items = groups.map(group => group.summary).filter(item => item.batch === batch && item.storeCode === storeCode && (status === 'ALL' || item.status === status || (status === 'PENDING' && item.status === 'REVIEW')) && (qLower === '' || item.sku.toLowerCase().includes(qLower) || item.skuName.toLowerCase().includes(qLower)))
       const start = (page - 1) * pageSize
       return { items: items.slice(start, start + pageSize), page, pageSize, total: items.length, ...meta }
     },

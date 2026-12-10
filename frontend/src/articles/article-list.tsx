@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { ReactNode } from "react"
-import {
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-  type ColumnDef,
-} from "@tanstack/react-table"
+import type { DataTableColumn } from "@/components/ui/data-table"
+import { DataTable } from "@/components/ui/data-table"
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -51,15 +47,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 
 export type ArticleListProps = {
   data: ArticleListResponse
@@ -134,7 +121,7 @@ export function ArticleList({
     { value: "REVIEW", label: ARTICLE_STATUS_LABELS.REVIEW },
   ]
 
-  const columns: ColumnDef<ArticleSummary>[] = [
+  const columns: DataTableColumn<ArticleSummary>[] = [
     {
       accessorKey: "sku",
       header: "SKU",
@@ -202,31 +189,7 @@ export function ArticleList({
     },
   ]
 
-  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table v8 useReactTable is intentionally used without React Compiler
-  const table = useReactTable({
-    data: data.items,
-    columns,
-    getCoreRowModel: getCoreRowModel(),
-    getRowId: (article) => article.id,
-    manualFiltering: true,
-    manualPagination: true,
-    rowCount: data.total,
-    autoResetPageIndex: false,
-    state: {
-      pagination: { pageIndex: data.page - 1, pageSize: data.pageSize },
-    },
-    onPaginationChange: (updater) => {
-      const previous = { pageIndex: data.page - 1, pageSize: data.pageSize }
-      const next = typeof updater === "function" ? updater(previous) : updater
-      onFilters({
-        ...filters,
-        page: next.pageIndex + 1,
-        pageSize: next.pageSize,
-      })
-    },
-  })
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!returnFocusId) return
     const targetButton = detailButtonRefs.current.get(returnFocusId)
     if (targetButton) {
@@ -249,7 +212,10 @@ export function ArticleList({
   }
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="article-list-heading">
+    <section
+      className="flex flex-col gap-4"
+      aria-labelledby="article-list-heading"
+    >
       <Card>
         <CardHeader>
           <CardTitle>
@@ -263,8 +229,8 @@ export function ArticleList({
             </h1>
           </CardTitle>
           <CardDescription>
-            Cari berdasarkan SKU atau nama artikel, lalu filter berdasarkan batch
-            dan status feedback.
+            Cari berdasarkan SKU atau nama artikel, lalu filter berdasarkan
+            batch dan status feedback.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -276,93 +242,109 @@ export function ArticleList({
             }}
           >
             <FieldGroup className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,2fr)_minmax(10rem,1fr)_minmax(9rem,1fr)_auto_auto] lg:items-end">
-            <Field>
-              <FieldLabel htmlFor="article-search" className="sr-only">Cari SKU atau nama artikel</FieldLabel>
-              <Input id="article-search" type="search" value={draft} maxLength={100} placeholder="SKU atau nama artikel" onChange={(event) => setDraft(event.target.value)} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="article-batch" className="sr-only">Batch</FieldLabel>
-              <Select
-                items={batchItems}
-                value={filters.batch}
-                onValueChange={(value) => {
-                  if (value !== null) {
-                    onFilters({
-                      ...filters,
-                      batch: value,
-                      page: 1,
-                    })
-                  }
-                }}
-              >
-                <SelectTrigger id="article-batch" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {batchItems.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="article-status" className="sr-only">Status</FieldLabel>
-              <Select
-                items={statusItems}
-                value={filters.status}
-                onValueChange={(value) => {
-                  if (
-                    value === "ALL" ||
-                    value === "PENDING" ||
-                    value === "DONE" ||
-                    value === "REVIEW"
-                  ) {
-                    onFilters({
-                      ...filters,
-                      status: value,
-                      page: 1,
-                    })
-                  }
-                }}
-              >
-                <SelectTrigger id="article-status" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {statusItems.map(({ value, label }) => (
-                      <SelectItem key={value} value={value}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-
-            <Button type="submit" className="rounded-full">
-              <SearchIcon data-icon="inline-start" aria-hidden="true" />
-              Cari
-            </Button>
-            {hasActiveFilters ? (
-              <div className="flex items-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full rounded-full lg:w-auto"
-                  onClick={handleResetFilters}
+              <Field>
+                <FieldLabel htmlFor="article-search" className="sr-only">
+                  Cari SKU atau nama artikel
+                </FieldLabel>
+                <Input
+                  id="article-search"
+                  type="search"
+                  value={draft}
+                  maxLength={100}
+                  placeholder="SKU atau nama artikel"
+                  onChange={(event) => setDraft(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="article-batch" className="sr-only">
+                  Batch
+                </FieldLabel>
+                <Select
+                  items={batchItems}
+                  value={filters.batch}
+                  onValueChange={(value) => {
+                    if (value !== null) {
+                      onFilters({
+                        ...filters,
+                        batch: value,
+                        page: 1,
+                      })
+                    }
+                  }}
                 >
-                  <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
-                  Reset Filter
-                </Button>
-              </div>
-            ) : null}
-            {actions}
+                  <SelectTrigger id="article-batch" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {batchItems.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="article-status" className="sr-only">
+                  Status
+                </FieldLabel>
+                <Select
+                  items={statusItems}
+                  value={filters.status}
+                  onValueChange={(value) => {
+                    if (
+                      value === "ALL" ||
+                      value === "PENDING" ||
+                      value === "DONE" ||
+                      value === "REVIEW"
+                    ) {
+                      onFilters({
+                        ...filters,
+                        status: value,
+                        page: 1,
+                      })
+                    }
+                  }}
+                >
+                  <SelectTrigger id="article-status" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {statusItems.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Button type="submit" className="rounded-full">
+                <SearchIcon data-icon="inline-start" aria-hidden="true" />
+                Cari
+              </Button>
+              {hasActiveFilters ? (
+                <div className="flex items-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full rounded-full lg:w-auto"
+                    onClick={handleResetFilters}
+                  >
+                    <RotateCcwIcon
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                    Reset Filter
+                  </Button>
+                </div>
+              ) : null}
+              {actions}
             </FieldGroup>
           </form>
 
@@ -391,7 +373,10 @@ export function ArticleList({
                     className="rounded-full"
                     onClick={handleResetFilters}
                   >
-                    <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
+                    <RotateCcwIcon
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
                     Reset Filter
                   </Button>
                 </EmptyContent>
@@ -399,42 +384,12 @@ export function ArticleList({
             </Empty>
           ) : (
             <>
-              <Table>
-                <TableCaption className="sr-only">
-                  Daftar kelompok artikel incomplete toko pada halaman{" "}
-                  {data.page} dari {totalPages}.
-                </TableCaption>
-                <TableHeader>
-                  {table.getHeaderGroups().map((group) => (
-                    <TableRow key={group.id}>
-                      {group.headers.map((header) => (
-                        <TableHead key={header.id}>
-                          {header.isPlaceholder
-                            ? null
-                            : flexRender(
-                                header.column.columnDef.header,
-                                header.getContext()
-                              )}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {table.getRowModel().rows.map((row) => (
-                    <TableRow key={row.id}>
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell key={cell.id}>
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext()
-                          )}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <DataTable
+                data={data.items}
+                columns={columns}
+                getRowId={(article) => article.id}
+                caption={`Daftar kelompok artikel incomplete toko pada halaman ${data.page} dari ${totalPages}.`}
+              />
 
               <div className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
                 <p className="text-sm text-muted-foreground">
@@ -454,8 +409,14 @@ export function ArticleList({
                     variant="outline"
                     size="sm"
                     className="rounded-full"
-                    disabled={!table.getCanPreviousPage()}
-                    onClick={() => table.previousPage()}
+                    disabled={data.page <= 1}
+                    onClick={() =>
+                      onFilters({
+                        ...filters,
+                        page: data.page - 1,
+                        pageSize: data.pageSize,
+                      })
+                    }
                   >
                     <ChevronLeftIcon
                       data-icon="inline-start"
@@ -468,8 +429,14 @@ export function ArticleList({
                     variant="outline"
                     size="sm"
                     className="rounded-full"
-                    disabled={!table.getCanNextPage()}
-                    onClick={() => table.nextPage()}
+                    disabled={data.page >= totalPages}
+                    onClick={() =>
+                      onFilters({
+                        ...filters,
+                        page: data.page + 1,
+                        pageSize: data.pageSize,
+                      })
+                    }
                   >
                     Berikutnya
                     <ChevronRightIcon

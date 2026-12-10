@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { AlertCircleIcon, ArrowLeftIcon, RefreshCwIcon } from "lucide-react"
 import {
   articleDetailPath,
@@ -31,7 +31,8 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
 import type { FeedbackOptionsResponse } from "@/feedback/api"
 import { FeedbackPanel } from "@/feedback/feedback-panel"
-import { MonitoringPanel } from "@/monitoring/monitoring-panel"
+
+const MonitoringPanel = lazy(() => import("@/monitoring/monitoring-panel"))
 
 const INITIAL_FILTERS: Filters = {
   q: "",
@@ -375,7 +376,26 @@ export function ArticlesPage() {
       activePage={monitoringVisible ? "monitoring" : "articles"}
       onShowMonitoring={canMonitor && !offlineImportBusy ? handleRequestShowMonitoring : undefined}
     >
-      {monitoringVisible ? <MonitoringPanel /> : null}
+      {monitoringVisible ? (
+        <Suspense
+          fallback={
+            <Card>
+              <CardContent
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-center gap-3 py-12"
+              >
+                <Spinner />
+                <span className="text-sm text-muted-foreground">
+                  Memuat Monitoring Batch...
+                </span>
+              </CardContent>
+            </Card>
+          }
+        >
+          <MonitoringPanel />
+        </Suspense>
+      ) : null}
       <div hidden={monitoringVisible}>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

@@ -62,6 +62,8 @@ test('monitoring routes authenticate, role-gate, validate query, isolate details
   const filtered = await request(paths[1] + '&status=PENDING', 'a')
   assert.equal(filtered.status, 200)
   assert.ok((await filtered.json()).items.every((item) => item.status === 'PENDING' || item.status === 'REVIEW'))
+  const searched = await request(paths[1] + '&q=' + encodeURIComponent('0010452528'), 'a')
+  assert.equal((await searched.json()).items.length, 1)
 
   const detailBase = paths[2].split('?')[0]
   assert.equal((await request(detailBase + '?' + new URLSearchParams({ batch, storeCode: 'B001' }), 'a')).status, 404)
@@ -70,7 +72,7 @@ test('monitoring routes authenticate, role-gate, validate query, isolate details
   for (const path of [
     paths[0] + '?batch=', paths[0] + '?batch=Batch+%3A+31-02-2026', paths[0] + '?storeCode=A492',
     paths[1] + '&page=0', paths[1] + '&pageSize=101', paths[1] + '&storeCode=B001',
-    paths[1] + '&status=REVIEW',
+    paths[1] + '&status=REVIEW', paths[1] + '&q=' + 'x'.repeat(101),
     paths[2] + '&page=1', '/api/v1/monitoring/articles?batch=' + encodeURIComponent(batch),
   ]) assert.equal((await request(path, 'a')).status, 400, path)
   assert.equal(reads, beforeInvalid)
