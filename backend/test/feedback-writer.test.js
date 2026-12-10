@@ -3,7 +3,13 @@ import assert from 'node:assert/strict'
 import { readConfig } from '../src/config.js'
 import { fault } from '../src/errors.js'
 import { parseBucketSource, sourceVersion } from '../src/bucket-source.js'
-import { AUDIT_HEADERS, createFeedbackWriter, parseAuditJournal } from '../src/feedback-writer.js'
+import {
+  AUDIT_HEADERS,
+  createFeedbackWriter,
+  estimateBatchRequestBytes,
+  parseAuditJournal,
+  verifyExactOperationSet,
+} from '../src/feedback-writer.js'
 import { DATA_HEADERS, INPUT_HEADERS, dataRow, rawSource } from './bucket-fixtures.js'
 import { makeEnv } from './helpers.js'
 
@@ -1571,4 +1577,67 @@ test('commitMany: 100 groups / 500 source rows boundary passes the preflight lim
   )
   // Preflight accepted the batch, so the single business batch was attempted.
   assert.equal(h.businessCalls, 1)
+})
+
+test('verifyExactOperationSet rejects extra prefixed IDs, bare operationId, duplicates, subsets, and PREPARED; replay releases gate', async () => {
+  const h = createBatchHarness()
+  const snapshot = {
+    id: h.exportId,
+    actorId: 'u-a',
+    storeCode: 'A492',
+    articles: h.plans.map(plan => ({ id: plan.groupId, sourceVersion: plan.sourceVersion })),
+  }
+  await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async () => null,
+    preparePlans: async () => h.plans,
+  })
+  assert.equal(h.writers.holder, null)
+
+  // Second commit with verifyExactOperationSet replay succeeds without writing again or freezing gate
+  const replay = await h.writer.commitMany({
+    operationId: h.exportId,
+    inspectCommitted: async ({ tables, entries }) => {
+      const check = verifyExactOperationSet({
+        operationId: h.exportId,
+        actorId: 'u-a',
+        articles: snapshot.articles,
+        entries,
+        tables,
+      })
+      return check.state === 'COMMITTED' ? { feedbacks: check.feedbacks } : null
+    },
+    preparePlans: async () => {
+      throw new Error('should not prepare on proven replay')
+    },
+  })
+  assert.equal(replay.state, 'COMMITTED')
+  assert.equal(replay.feedbacks.length, 2)
+  assert.equal(h.businessCalls, 1)
+  assert.equal(h.writers.holder, null)
+
+  // Extra audit entry with same prefix -> inspectMany returns UNCONFIRMED
+  const extraRow = [...h.fake.tables.auditRows[1]]
+  extraRow[0] = `${h.exportId}:99`
+  h.fake.tables.auditRows.push(extraRow)
+  const withExtra = await h.writer.inspectMany({ snapshot })
+  assert.equal(withExtra.state, 'UNCONFIRMED')
+
+  // Replace extra with bare operationId -> still UNCONFIRMED
+  h.fake.tables.auditRows[h.fake.tables.auditRows.length - 1][0] = h.exportId
+  const withBare = await h.writer.inspectMany({ snapshot })
+  assert.equal(withBare.state, 'UNCONFIRMED')
+
+  // estimateBatchRequestBytes accounts for both PREPARED and business payloads
+  const small = estimateBatchRequestBytes(h.plans)
+  assert.equal(small.fits, true)
+  assert.ok(small.preparedBytes > 0 && small.businessBytes > 0)
+  const hugePlans = Array.from({ length: 80 }, (_, index) => ({
+    ...h.plans[0],
+    operationId: `${h.exportId}:${index}`,
+    groupId: `g-${index}`,
+    inputCells: sampleInputCells({ 0: `g-${index}`, 17: 'x'.repeat(12_000) }),
+  }))
+  const huge = estimateBatchRequestBytes(hugePlans)
+  assert.equal(huge.fits, false)
 })

@@ -21,8 +21,29 @@ export const FILE_RATE_LIMITS = Object.freeze({
 })
 
 export const TEMPLATE_VERSION = '1'
+export const TEMPLATE_VERSION_V2 = '2'
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const ZIP_MIME = 'application/zip'
 export const IMPORT_BASE = '/api/v1/feedback-exports'
+
+export const PROGRESSIVE_LIMITS = Object.freeze({
+  articlesPerPart: 250,
+  maxFeedbackRowsV2: 251,
+  maxStatusRowsV2: 251,
+  statusColumns: 7,
+  xlsxBytes: 2 * 1024 * 1024,
+  zipBytes: 16 * 1024 * 1024,
+  maxParts: 40,
+  snapshotRecordBytes: 512 * 1024,
+  totalSnapshotBytes: 8 * 1024 * 1024,
+  sourceRowsPerGroup: 500,
+})
+
+export const STATUS_HEADERS = [
+  'ID', 'Toko', 'Batch', 'SKU', 'Nama Artikel', 'Qty Incomplete', 'Status',
+]
+
+export const OPERATOR_STATUS_LABEL = 'Perlu penanganan operator'
 
 export const SOURCE_HEADERS = [
   'ID Artikel', 'Versi Sumber', 'Toko', 'Batch', 'SKU',

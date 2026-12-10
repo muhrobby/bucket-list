@@ -7,6 +7,7 @@ import { createBucketLoader } from './bucket-source.js'
 import { createCachedLoader } from './cache.js'
 import { readConfig } from './config.js'
 import { createFeedbackImportService } from './feedback-import.js'
+import { createProgressiveFeedbackImportService } from './feedback-import-progressive.js'
 import { createFeedbackImportStore } from './feedback-import-store.js'
 import { createFeedbackOptionsLoader } from './feedback-options.js'
 import { createFeedbackWriter } from './feedback-writer.js'
@@ -120,6 +121,13 @@ async function start() {
     writer: feedbackWriter,
     invalidateBucketCache: () => cache.delete('bucket-source'),
   })
+  const progressiveFeedbackImport = createProgressiveFeedbackImportService({
+    loadFreshBucketSource,
+    loadFreshFeedbackOptions,
+    store: importStore,
+    writer: feedbackWriter,
+    invalidateBucketCache: () => cache.delete('bucket-source'),
+  })
   const auth = createAuth({
     loadMaster,
     sessions,
@@ -127,7 +135,16 @@ async function start() {
     nikMaxLength: config.nikMaxLength,
     passwordMaxLength: config.passwordMaxLength,
   })
-  const app = createApp({ config, auth, limiter, articles, feedback, feedbackImport, monitoring })
+  const app = createApp({
+    config,
+    auth,
+    limiter,
+    articles,
+    feedback,
+    feedbackImport,
+    progressiveFeedbackImport,
+    monitoring,
+  })
 
   const server = app.listen(config.port, config.host)
   try {

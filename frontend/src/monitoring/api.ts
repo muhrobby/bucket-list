@@ -3,6 +3,7 @@ import type {
   ArticleListResponse,
 } from "../articles/api.ts"
 import {
+  formatProgress,
   isIsoTimestamp,
   parseArticleLine,
   parseArticleSummary,
@@ -10,6 +11,8 @@ import {
 import type { FeedbackView } from "../feedback/api.ts"
 import { parseFeedbackView } from "../feedback/api.ts"
 import { SessionError } from "../auth/session.ts"
+
+export { formatProgress }
 
 export type StoreProgress = {
   storeCode: string
@@ -25,7 +28,10 @@ export type MonitoringSummary = Meta & {
   activeBatch: string | null
   stores: StoreProgress[]
 }
-export type MonitoringList = Omit<ArticleListResponse, "batches">
+export type MonitoringList = Omit<
+  ArticleListResponse,
+  "batches" | "storeSummary"
+>
 export type MonitoringDetail = Pick<
   ArticleDetailResponse,
   "article" | "lines" | "fetchedAt" | "businessTimezone"
@@ -66,16 +72,6 @@ export function monitoringDetailPath(
     encodeURIComponent(id) +
     "?" +
     new URLSearchParams({ batch, storeCode })
-  )
-}
-
-export function formatProgress(done: number, total: number): string {
-  if (total === 0) return "—"
-  const rounded = Math.round((done * 1000) / total)
-  return (
-    new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(
-      (done === total ? 1000 : Math.min(999, rounded)) / 10
-    ) + "%"
   )
 }
 

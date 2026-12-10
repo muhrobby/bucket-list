@@ -4,10 +4,12 @@ import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import {
   buildFeedbackWorkbook,
+  buildProgressiveFeedbackWorkbook,
   parseFeedbackWorkbook,
   preflightZip,
   SHEET_NAMES,
 } from '../src/feedback-workbook.js'
+import { STATUS_HEADERS } from '../src/feedback-import-contract.js'
 
 const EXPORT_ID = '11111111-1111-4111-8111-111111111111'
 const SOURCE_VERSION = 'a'.repeat(64)
@@ -160,7 +162,7 @@ test('extra column P is ignored while header mismatch reports INVALID_HEADERS', 
 test('metadata mismatch reports INVALID_METADATA', async () => {
   const bytes = await buildFeedbackWorkbook(createSnapshot())
   const workbook = await load(bytes)
-  workbook.getWorksheet('Metadata').getCell('B1').value = '2'
+  workbook.getWorksheet('Metadata').getCell('B1').value = '3'
   const tampered = Buffer.from(await workbook.xlsx.writeBuffer())
 
   const parsed = await parseFeedbackWorkbook(tampered)
@@ -337,4 +339,135 @@ test('parse slot is released after a worker failure', async () => {
   const bytes = await buildFeedbackWorkbook(createSnapshot())
   const parsed = await parseFeedbackWorkbook(bytes)
   assert.equal(parsed.rows.length, 2)
+})
+
+test('v2 workbook includes locked Status Artikel, preserves Feedback dropdowns/protection/guide, and parses back cleanly', async () => {
+  const statusRows = [
+    ['g3', 'S001', 'Batch : 29-11-2026', '000999', 'Artikel Selesai', '5', 'DONE'],
+    ['g4', 'S001', 'Batch : 29-11-2026', '000888', 'Artikel Besar', '100', 'Perlu penanganan operator'],
+  ]
+  const bytes = await buildProgressiveFeedbackWorkbook({
+    snapshot: createSnapshot({ version: '2' }),
+    statusRows,
+  })
+  const workbook = await load(bytes)
+
+  const feedback = workbook.getWorksheet(SHEET_NAMES.feedback)
+  assert.equal(feedback.getCell('E2').value, '001')
+  assert.equal(feedback.getCell('E2').numFmt, '@')
+  assert.deepEqual(feedback.getCell('H2').dataValidation.formulae, ['TP_OPTIONS'])
+  assert.equal(feedback.getCell('H2').dataValidation.errorStyle, 'stop')
+  assert.equal(feedback.getCell('K2').dataValidation.type, 'list')
+  assert.equal(feedback.getCell('A2').protection?.locked ?? true, true)
+  assert.equal(feedback.getCell('H2').protection.locked, false)
+
+  const status = workbook.getWorksheet(SHEET_NAMES.status)
+  assert.ok(status)
+  STATUS_HEADERS.forEach((header, index) => {
+    assert.equal(status.getCell(1, index + 1).value, header)
+    assert.equal(status.getCell(1, index + 1).protection?.locked ?? true, true)
+  })
+  assert.equal(status.getCell('D2').value, '000999')
+  assert.equal(status.getCell('D2').numFmt, '@')
+  assert.equal(status.getCell('G2').value, 'DONE')
+  assert.equal(status.getCell('G3').value, 'Perlu penanganan operator')
+  for (let col = 1; col <= 7; col += 1) {
+    assert.equal(status.getCell(2, col).protection?.locked ?? true, true)
+  }
+  assert.ok(workbook.getWorksheet(SHEET_NAMES.guide).getCell('A1').value)
+  assert.equal(workbook.getWorksheet(SHEET_NAMES.metadata).getCell('B1').value, '2')
+
+  const parsed = await parseFeedbackWorkbook(bytes)
+  assert.equal(parsed.metadata.templateVersion, '2')
+  assert.equal(parsed.metadata.exportId, EXPORT_ID)
+  // Status Artikel rows are ignored as source of truth; only Feedback rows are returned.
+  assert.deepEqual(parsed.rows.map(row => row.articleId), ['g1', 'g2'])
+  assert.deepEqual(parsed.issues, [])
+})
+
+test('read-only v2 workbook throws READ_ONLY_WORKBOOK; empty exportId with Feedback reports INVALID_METADATA', async () => {
+  const bytes = await buildProgressiveFeedbackWorkbook({
+    snapshot: null,
+    statusRows: [['g3', 'S001', 'Batch : 29-11-2026', '000999', 'Artikel Selesai', '5', 'DONE']],
+  })
+  const workbook = await load(bytes)
+  assert.equal(workbook.getWorksheet(SHEET_NAMES.feedback), undefined)
+  assert.ok(workbook.getWorksheet(SHEET_NAMES.status))
+  assert.equal(workbook.getWorksheet(SHEET_NAMES.metadata).getCell('B1').value, '2')
+  assert.equal(workbook.getWorksheet(SHEET_NAMES.metadata).getCell('B2').value ?? '', '')
+
+  await assert.rejects(
+    parseFeedbackWorkbook(bytes),
+    error => error.code === 'READ_ONLY_WORKBOOK' && error.status === 400,
+  )
+
+  // Adding a Feedback sheet to empty-exportId metadata v2 must NOT be treated as READ_ONLY_WORKBOOK.
+  const editable = await load(await buildProgressiveFeedbackWorkbook({
+    snapshot: createSnapshot({ version: '2' }),
+    statusRows: [],
+  }))
+  editable.getWorksheet(SHEET_NAMES.metadata).getCell('B2').value = ''
+  const parsed = await parseFeedbackWorkbook(Buffer.from(await editable.xlsx.writeBuffer()))
+  assert.ok(parsed.issues.some(issue => issue.code === 'INVALID_METADATA'))
+})
+
+test('decodeMetadata checks cell types and A1:B2 shape before accepting ID', async () => {
+  const bytes = await buildProgressiveFeedbackWorkbook({
+    snapshot: createSnapshot({ version: '2' }),
+  })
+
+  const numericVersion = await load(bytes)
+  numericVersion.getWorksheet(SHEET_NAMES.metadata).getCell('B1').value = 2
+  const numParsed = await parseFeedbackWorkbook(Buffer.from(await numericVersion.xlsx.writeBuffer()))
+  assert.ok(numParsed.issues.some(issue => issue.code === 'INVALID_METADATA'))
+
+  const formulaId = await load(bytes)
+  formulaId.getWorksheet(SHEET_NAMES.metadata).getCell('B2').value = { formula: `"${EXPORT_ID}"` }
+  const formulaParsed = await parseFeedbackWorkbook(Buffer.from(await formulaId.xlsx.writeBuffer()))
+  assert.ok(formulaParsed.issues.some(issue => issue.code === 'INVALID_METADATA'))
+
+  const extraCell = await load(bytes)
+  extraCell.getWorksheet(SHEET_NAMES.metadata).getCell('C1').value = 'extra'
+  const extraParsed = await parseFeedbackWorkbook(Buffer.from(await extraCell.xlsx.writeBuffer()))
+  assert.ok(extraParsed.issues.some(issue => issue.code === 'INVALID_METADATA'))
+})
+
+test('per-sheet allowlist v1/v2 and v2 row/column/member limits are enforced', async () => {
+  // v1 workbook with Status Artikel sheet is rejected
+  const v1 = await load(await buildFeedbackWorkbook(createSnapshot()))
+  v1.addWorksheet(SHEET_NAMES.status)
+  const v1Parsed = await parseFeedbackWorkbook(Buffer.from(await v1.xlsx.writeBuffer()))
+  assert.ok(v1Parsed.issues.some(issue => issue.code === 'INVALID_STRUCTURE'))
+
+  // v2 workbook with 250 feedback articles passes
+  const articles250 = Array.from({ length: 250 }, (_, index) => ({
+    id: `g${index}`,
+    sourceVersion: SOURCE_VERSION,
+    sourceCells: [`g${index}`, SOURCE_VERSION, 'S001', 'Batch : 29-11-2026', String(index).padStart(6, '0'), 'Nama', '1'],
+  }))
+  const v2MaxBytes = await buildProgressiveFeedbackWorkbook({
+    snapshot: createSnapshot({ version: '2', articles: articles250 }),
+  })
+  const v2MaxParsed = await parseFeedbackWorkbook(v2MaxBytes)
+  assert.equal(v2MaxParsed.rows.length, 250)
+  assert.deepEqual(v2MaxParsed.issues, [])
+
+  // v2 workbook with 250 Feedback + 1 Status Artikel = 251 > 250 members -> INVALID_STRUCTURE
+  const overMembers = await load(v2MaxBytes)
+  const statusSheet = overMembers.addWorksheet(SHEET_NAMES.status)
+  STATUS_HEADERS.forEach((h, i) => { statusSheet.getCell(1, i + 1).value = h })
+  statusSheet.getRow(2).values = ['g999', 'S001', 'Batch : 29-11-2026', '999', 'Nama', '1', 'DONE']
+  const overMembersParsed = await parseFeedbackWorkbook(Buffer.from(await overMembers.xlsx.writeBuffer()))
+  assert.ok(overMembersParsed.issues.some(issue => issue.code === 'INVALID_STRUCTURE'))
+
+  // v2 Status Artikel > 7 columns -> INVALID_WORKBOOK
+  const wideStatus = await load(await buildProgressiveFeedbackWorkbook({
+    snapshot: createSnapshot({ version: '2' }),
+    statusRows: [['g3', 'S001', 'Batch : 29-11-2026', '000999', 'Artikel', '5', 'DONE']],
+  }))
+  wideStatus.getWorksheet(SHEET_NAMES.status).getCell(1, 8).value = 'Extra'
+  await assert.rejects(
+    parseFeedbackWorkbook(Buffer.from(await wideStatus.xlsx.writeBuffer())),
+    error => error.code === 'INVALID_WORKBOOK',
+  )
 })

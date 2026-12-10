@@ -55,7 +55,7 @@ function createPreview(overrides = {}) {
   }
 }
 
-function createFakeClient({ stored = {}, failGet = false, failSet = false } = {}) {
+function createFakeClient({ stored = {}, failGet = false, failSet = false, failDel = false } = {}) {
   const calls = []
   const map = new Map(Object.entries(stored))
   return {
@@ -72,6 +72,12 @@ function createFakeClient({ stored = {}, failGet = false, failSet = false } = {}
       calls.push(['get', key])
       if (failGet) throw new Error('redis down')
       return map.has(key) ? map.get(key) : null
+    },
+    async del(key) {
+      calls.push(['del', key])
+      if (failDel) throw new Error('redis down')
+      map.delete(key)
+      return 1
     },
   }
 }
@@ -180,9 +186,53 @@ test('empty article list and unknown version are rejected', async () => {
     error => error.code === 'SERVICE_UNAVAILABLE',
   )
   await assert.rejects(
-    store.createExport(createSnapshot({ version: '2' })),
+    store.createExport(createSnapshot({ version: '3' })),
     error => error.code === 'SERVICE_UNAVAILABLE',
   )
+})
+
+test('v2 snapshot accepts up to 250 articles and rejects 251 while v1 still caps at 100', async () => {
+  const makeArticles = count => Array.from({ length: count }, (_, index) => ({
+    id: `g${index}`,
+    sourceVersion: SOURCE_VERSION,
+    sourceCells: [`g${index}`, SOURCE_VERSION, 'S001', 'Batch : 29-11-2026', String(index).padStart(6, '0'), '', '1'],
+  }))
+
+  const client = createFakeClient()
+  const store = createFeedbackImportStore({ client, namespace: 'test', now: () => 1000 })
+
+  const v2Snap = createSnapshot({ version: '2', articles: makeArticles(250) })
+  await store.createExport(v2Snap)
+  const loaded = await store.getExport(EXPORT_ID)
+  assert.equal(loaded.version, '2')
+  assert.equal(loaded.articles.length, 250)
+
+  await assert.rejects(
+    store.createExport(createSnapshot({ id: PREVIEW_ID, version: '2', articles: makeArticles(251) })),
+    error => error.code === 'SERVICE_UNAVAILABLE',
+  )
+  await assert.rejects(
+    store.createExport(createSnapshot({ id: PREVIEW_ID, version: '1', articles: makeArticles(101) })),
+    error => error.code === 'SERVICE_UNAVAILABLE',
+  )
+})
+
+test('deleteExport removes created export key and propagates redis errors', async () => {
+  const client = createFakeClient()
+  const store = createFeedbackImportStore({ client, namespace: 'test', now: () => 1000 })
+  await store.createExport(createSnapshot())
+  assert.ok(await store.getExport(EXPORT_ID))
+
+  await store.deleteExport(EXPORT_ID)
+  assert.equal(await store.getExport(EXPORT_ID), null)
+  assert.equal(client.calls.filter(call => call[0] === 'del').length, 1)
+
+  const failingStore = createFeedbackImportStore({
+    client: createFakeClient({ failDel: true }),
+    namespace: 'test',
+    now: () => 1000,
+  })
+  await assert.rejects(failingStore.deleteExport(EXPORT_ID), error => error.code === 'SERVICE_UNAVAILABLE')
 })
 
 test('snapshot over 512 KiB is rejected before SET', async () => {
@@ -254,4 +304,91 @@ test('expired preview is rejected before SET', async () => {
   const store = createFeedbackImportStore({ client, namespace: 'test', now: () => 601000 })
   await assert.rejects(store.createPreview(createPreview()), error => error.code === 'SERVICE_UNAVAILABLE')
   assert.equal(client.calls.length, 0)
+})
+
+test('v2 snapshot accepts sourceOperationId while v1 rejects it', async () => {
+  const client = createFakeClient()
+  const store = createFeedbackImportStore({ client, namespace: 'test', now: () => 1000 })
+  const child = createSnapshot({ version: '2', sourceOperationId: PREVIEW_ID })
+  await store.createExport(child)
+  const loaded = await store.getExport(EXPORT_ID)
+  assert.equal(loaded.sourceOperationId, PREVIEW_ID)
+
+  await assert.rejects(
+    store.createExport(createSnapshot({ id: PREVIEW_ID, version: '1', sourceOperationId: EXPORT_ID })),
+    error => error.code === 'SERVICE_UNAVAILABLE',
+  )
+})
+
+test('operation, correction, and correctionPart enforce NX, EXAT, invariants, and expiry', async () => {
+  const CORR_ID = '33333333-3333-4333-8333-333333333333'
+  const PART_ID = '44444444-4444-4444-8444-444444444444'
+  let clock = 1000
+  const client = createFakeClient()
+  const store = createFeedbackImportStore({ client, namespace: 'test', now: () => clock })
+
+  const op = {
+    id: PREVIEW_ID,
+    exportId: EXPORT_ID,
+    actorId: 'u1',
+    storeCode: 'S001',
+    createdAt: 1000,
+    expiresAt: 901000,
+    recoveryExpiresAt: 604801000,
+    businessTimezone: 'Asia/Jakarta',
+    counts: {
+      articleCount: 3,
+      readyCount: 1,
+      blankCount: 1,
+      invalidCount: 1,
+      deferredCount: 0,
+      skippedCount: 0,
+      operatorCount: 0,
+      remainingCount: 2,
+    },
+    selectedArticles: [{ id: 'g1', sourceVersion: SOURCE_VERSION }],
+    correctionId: CORR_ID,
+  }
+  await store.createOperation(op)
+  assert.deepEqual(await store.getOperation(PREVIEW_ID), op)
+
+  // Broken count invariant rejected
+  await assert.rejects(
+    store.createOperation({ ...op, id: CORR_ID, counts: { ...op.counts, articleCount: 99 } }),
+    error => error.code === 'SERVICE_UNAVAILABLE',
+  )
+
+  const corr = {
+    id: CORR_ID,
+    actorId: 'u1',
+    storeCode: 'S001',
+    sourceOperationId: PREVIEW_ID,
+    createdAt: 1000,
+    expiresAt: 604801000,
+    articleCount: 2,
+    editableCount: 2,
+    operatorCount: 0,
+    partCount: 1,
+    partIds: [PART_ID],
+  }
+  await store.createCorrection(corr)
+  assert.deepEqual(await store.getCorrection(CORR_ID), corr)
+
+  const part = {
+    id: PART_ID,
+    correctionId: CORR_ID,
+    actorId: 'u1',
+    storeCode: 'S001',
+    expiresAt: 604801000,
+    rows: [{ articleId: 'g2', excelRow: 2, inputCells: ['', '', '', '', '', '', '', ''] }],
+    issues: [],
+  }
+  await store.createCorrectionPart(part)
+  assert.deepEqual(await store.getCorrectionPart(PART_ID), part)
+
+  // Expiry check: after recoveryExpiresAt, all return null
+  clock = 604801000
+  assert.equal(await store.getOperation(PREVIEW_ID), null)
+  assert.equal(await store.getCorrection(CORR_ID), null)
+  assert.equal(await store.getCorrectionPart(PART_ID), null)
 })

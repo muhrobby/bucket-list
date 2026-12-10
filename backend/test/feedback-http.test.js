@@ -13,7 +13,7 @@ import { AUDIT_HEADERS, createFeedbackWriter } from '../src/feedback-writer.js'
 import { DATA_HEADERS, INPUT_HEADERS, dataRow, inputRow, rawSource } from './bucket-fixtures.js'
 import { makeEnv, makeMaster, makeSessions } from './helpers.js'
 
-const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Feedback-Result'
+const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Export-Editable-Count, X-Export-Operator-Count, X-Export-Part-Count, X-Feedback-Result, X-Feedback-Legacy-Export-Id'
 
 async function startServer(t, app) {
   const server = app.listen(0, '127.0.0.1')

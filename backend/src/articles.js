@@ -224,6 +224,12 @@ export function createArticleService({ loadBucketSource }) {
       const snapshot = await loadBucketSource()
       const { groups, batches } = buildStoreGroups(snapshot, storeCode)
 
+      const storeSummary = { total: groups.length, done: 0, pending: 0, review: 0 }
+      const summaryKeys = { DONE: 'done', PENDING: 'pending', REVIEW: 'review' }
+      for (const { summary } of groups) {
+        storeSummary[summaryKeys[summary.status]] += 1
+      }
+
       const qLower = query.q.toLowerCase()
       const filtered = groups.filter(({ summary }) => {
         if (query.batch !== '' && summary.batch !== query.batch) return false
@@ -246,6 +252,7 @@ export function createArticleService({ loadBucketSource }) {
       return {
         items,
         batches,
+        storeSummary,
         page: query.page,
         pageSize: query.pageSize,
         total: filtered.length,

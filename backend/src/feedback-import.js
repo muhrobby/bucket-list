@@ -203,6 +203,9 @@ export function createFeedbackImportService({
     if (snapshot.actorId !== actorId || snapshot.storeCode !== storeCode) {
       throw fault('NOT_FOUND')
     }
+    if (snapshot.version !== TEMPLATE_VERSION || snapshot.sourceOperationId !== undefined) {
+      throw fault('NOT_FOUND')
+    }
     return { snapshot, storeCode, actorId }
   }
 
@@ -387,7 +390,12 @@ export function createFeedbackImportService({
       }
 
       const issues = [...parsed.issues]
-      if (parsed.metadata.exportId !== snapshot.id) issues.push(issue(0, 'File', 'INVALID_METADATA'))
+      if (
+        parsed.metadata?.templateVersion !== TEMPLATE_VERSION
+        || parsed.metadata?.exportId !== snapshot.id
+      ) {
+        issues.push(issue(0, 'File', 'INVALID_METADATA'))
+      }
       if (issues.some(item => item.column === 'File')) {
         return correction(snapshot, toCorrectionRows(parsed.rows), issues)
       }

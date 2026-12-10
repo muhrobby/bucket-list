@@ -20,9 +20,11 @@ const INPUT_CELL_COUNT = 20
 const DATA_STATUS_COLUMN_INDEX = 13
 const DATA_DOWNLOAD_STATUS_COLUMN_INDEX = 19
 const AUDIT_STATE_COLUMN_INDEX = 9
-const MAX_BATCH_GROUPS = 100
-const MAX_BATCH_SOURCE_ROWS = 500
-const MAX_BATCH_REQUEST_BYTES = 1024 * 1024
+export const MAX_BATCH_GROUPS = 100
+export const MAX_BATCH_SOURCE_ROWS = 500
+export const MAX_BATCH_REQUEST_BYTES = 1024 * 1024
+const CONSERVATIVE_SHEET_ID = 2_147_483_647
+const CONSERVATIVE_AUDIT_ROW_INDEX = 1_000_000
 
 function unavailable() {
   return fault('SERVICE_UNAVAILABLE')
@@ -385,6 +387,60 @@ function auditCells(plan) {
   ]
 }
 
+export function buildPreparedBatchRequests(plans, { auditSheetId }) {
+  return plans.map(plan => appendRowRequest(auditSheetId, [...auditCells(plan), 'PREPARED']))
+}
+
+export function buildBusinessBatchRequests(plans, {
+  dataSheetId,
+  inputSheetId,
+  auditSheetId,
+  auditRowIndexes,
+}) {
+  const requests = []
+  for (const plan of plans) {
+    requests.push(appendRowRequest(inputSheetId, plan.inputCells))
+  }
+  for (const plan of plans) {
+    for (const rowIndex0 of plan.dataRowIndexes) {
+      requests.push(statusRequest(dataSheetId, rowIndex0, DATA_STATUS_COLUMN_INDEX, 'Done'))
+      requests.push(statusRequest(dataSheetId, rowIndex0, DATA_DOWNLOAD_STATUS_COLUMN_INDEX, 'NO'))
+    }
+  }
+  for (let index = 0; index < plans.length; index += 1) {
+    requests.push(statusRequest(
+      auditSheetId,
+      auditRowIndexes[index],
+      AUDIT_STATE_COLUMN_INDEX,
+      'COMMITTED',
+    ))
+  }
+  return requests
+}
+
+export function estimateBatchRequestBytes(plans, {
+  dataSheetId = CONSERVATIVE_SHEET_ID,
+  inputSheetId = CONSERVATIVE_SHEET_ID,
+  auditSheetId = CONSERVATIVE_SHEET_ID,
+  auditRowIndex = CONSERVATIVE_AUDIT_ROW_INDEX,
+} = {}) {
+  const preparedRequests = buildPreparedBatchRequests(plans, { auditSheetId })
+  const businessRequests = buildBusinessBatchRequests(plans, {
+    dataSheetId,
+    inputSheetId,
+    auditSheetId,
+    auditRowIndexes: plans.map((_, index) => auditRowIndex + index),
+  })
+  const preparedBytes = Buffer.byteLength(JSON.stringify({ requests: preparedRequests }), 'utf8')
+  const businessBytes = Buffer.byteLength(JSON.stringify({ requests: businessRequests }), 'utf8')
+  return {
+    preparedBytes,
+    businessBytes,
+    maxBytes: Math.max(preparedBytes, businessBytes),
+    fits: preparedBytes <= MAX_BATCH_REQUEST_BYTES && businessBytes <= MAX_BATCH_REQUEST_BYTES,
+  }
+}
+
 function assertJournalClean(entries) {
   const seenOperationIds = new Set()
   for (const entry of entries) {
@@ -542,15 +598,15 @@ async function safeRelease(writers, operationId) {
 }
 
 function verifyInspectArticle({ inputRows, parsed, entry, article, actorId }) {
-  if (!entry || entry.state !== 'COMMITTED') return false
-  if (entry.actorId !== actorId) return false
-  if (entry.groupId !== article.id) return false
-  if (entry.sourceVersion !== article.sourceVersion) return false
+  if (!entry || entry.state !== 'COMMITTED') return null
+  if (entry.actorId !== actorId) return null
+  if (entry.groupId !== article.id) return null
+  if (entry.sourceVersion !== article.sourceVersion) return null
 
   const actualInputCells = normalizedInputRow(inputRows, article.id)
-  if (actualInputCells === null) return false
+  if (actualInputCells === null) return null
   for (let i = 0; i < INPUT_CELL_COUNT; i += 1) {
-    if (actualInputCells[i] !== entry.inputCells[i]) return false
+    if (actualInputCells[i] !== entry.inputCells[i]) return null
   }
 
   const parsedFeedback = parsed.feedbacks.find(feedback => feedback.id === article.id)
@@ -559,27 +615,109 @@ function verifyInspectArticle({ inputRows, parsed, entry, article, actorId }) {
     || parsedFeedback.pic !== entry.pic
     || parsedFeedback.createdAt !== entry.createdAt
   ) {
-    return false
+    return null
   }
 
   const groupRows = parsed.rows.filter(row => row.groupId === article.id)
-  if (groupRows.length !== entry.sourceIds.length) return false
+  if (groupRows.length !== entry.sourceIds.length) return null
   const actualIds = groupRows.map(row => row.id).sort(compareText)
   const expectedIds = [...entry.sourceIds].sort(compareText)
   for (let i = 0; i < expectedIds.length; i += 1) {
-    if (actualIds[i] !== expectedIds[i]) return false
+    if (actualIds[i] !== expectedIds[i]) return null
   }
   for (const row of groupRows) {
-    if (row.sourceStatus !== 'Done' || row.downloadStatus !== 'NO') return false
+    if (row.sourceStatus !== 'Done' || row.downloadStatus !== 'NO') return null
   }
   const reverted = groupRows.map(row => ({
     ...row,
     sourceStatus: 'Not Done',
     downloadStatus: '',
   }))
-  if (sourceVersion(reverted) !== article.sourceVersion) return false
+  if (sourceVersion(reverted) !== article.sourceVersion) return null
 
-  return true
+  return toFeedbackView(parsedFeedback)
+}
+
+function evaluateOperationAudit({ operationId, articles, entries, owner = null }) {
+  const prefix = `${operationId}:`
+  const expectedIds = articles.map((_, index) => `${prefix}${index}`)
+  const expectedSet = new Set(expectedIds)
+  const seen = new Set()
+  const byId = new Map()
+
+  for (const entry of entries) {
+    const isOurs = entry.operationId === operationId || entry.operationId.startsWith(prefix)
+    if (seen.has(entry.operationId)) {
+      if (isOurs) {
+        return { state: 'UNCONFIRMED', expectedIds, byId }
+      }
+      continue
+    }
+    seen.add(entry.operationId)
+    if (isOurs) {
+      if (!expectedSet.has(entry.operationId)) {
+        return { state: 'UNCONFIRMED', expectedIds, byId }
+      }
+      byId.set(entry.operationId, entry)
+    }
+  }
+
+  if (byId.size === 0) {
+    const unresolved = entries.some(entry => entry.state !== 'COMMITTED')
+    if (owner === operationId || unresolved) {
+      return { state: 'UNCONFIRMED', expectedIds, byId }
+    }
+    return { state: 'NOT_COMMITTED', expectedIds, byId }
+  }
+  if (byId.size !== articles.length) {
+    return { state: 'UNCONFIRMED', expectedIds, byId }
+  }
+  if (!expectedIds.every(id => byId.get(id)?.state === 'COMMITTED')) {
+    return { state: 'UNCONFIRMED', expectedIds, byId }
+  }
+  return { state: 'READY_FOR_READBACK', expectedIds, byId }
+}
+
+function verifyOperationTables({ actorId, articles, expectedIds, byId, tables }) {
+  let parsed
+  try {
+    parsed = parseBucketSource({ dataRows: tables.dataRows, inputRows: tables.inputRows })
+  } catch {
+    return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0, feedbacks: [] }
+  }
+
+  const feedbacks = []
+  for (let index = 0; index < articles.length; index += 1) {
+    const verified = verifyInspectArticle({
+      inputRows: tables.inputRows,
+      parsed,
+      entry: byId.get(expectedIds[index]),
+      article: articles[index],
+      actorId,
+    })
+    if (verified !== null) {
+      feedbacks.push(verified)
+    }
+  }
+
+  if (feedbacks.length !== articles.length) {
+    return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: feedbacks.length, feedbacks: [] }
+  }
+  return { state: 'COMMITTED', articleCount: articles.length, committedCount: feedbacks.length, feedbacks }
+}
+
+export function verifyExactOperationSet({ operationId, actorId, articles, entries, tables, owner = null }) {
+  const auditCheck = evaluateOperationAudit({ operationId, articles, entries, owner })
+  if (auditCheck.state !== 'READY_FOR_READBACK') {
+    return { state: auditCheck.state, articleCount: articles.length, committedCount: 0, feedbacks: [] }
+  }
+  return verifyOperationTables({
+    actorId,
+    articles,
+    expectedIds: auditCheck.expectedIds,
+    byId: auditCheck.byId,
+    tables,
+  })
 }
 
 export function createFeedbackWriter({
@@ -731,15 +869,13 @@ export function createFeedbackWriter({
       plans = validatePlans(rawPlans, expectedIds)
 
       // Size guard runs before PREPARED, so an oversize batch writes nothing.
-      const preflight = [
-        ...plans.map(plan => appendRowRequest(0, plan.inputCells)),
-        ...plans.flatMap(plan => plan.dataRowIndexes.flatMap(rowIndex0 => [
-          statusRequest(0, rowIndex0, DATA_STATUS_COLUMN_INDEX, 'Done'),
-          statusRequest(0, rowIndex0, DATA_DOWNLOAD_STATUS_COLUMN_INDEX, 'NO'),
-        ])),
-        ...plans.map(() => statusRequest(0, 0, AUDIT_STATE_COLUMN_INDEX, 'COMMITTED')),
-      ]
-      if (Buffer.byteLength(JSON.stringify({ requests: preflight }), 'utf8') > MAX_BATCH_REQUEST_BYTES) {
+      const sizing = estimateBatchRequestBytes(plans, {
+        dataSheetId: sheetIds.data,
+        inputSheetId: sheetIds.input,
+        auditSheetId: sheetIds.audit,
+        auditRowIndex: Math.max(entries.length + 1, CONSERVATIVE_AUDIT_ROW_INDEX),
+      })
+      if (!sizing.fits) {
         throw fault('BATCH_LIMIT_EXCEEDED')
       }
 
@@ -755,7 +891,7 @@ export function createFeedbackWriter({
       await spreadsheets.batchUpdate({
         spreadsheetId: config.bucketSpreadsheetId,
         requestBody: {
-          requests: plans.map(plan => appendRowRequest(sheetIds.audit, preparedById.get(plan.operationId))),
+          requests: buildPreparedBatchRequests(plans, { auditSheetId: sheetIds.audit }),
         },
       }, { timeout: config.upstreamTimeoutMs, retry: false })
     } catch {
@@ -770,24 +906,12 @@ export function createFeedbackWriter({
       throw fault('WRITE_UNCONFIRMED')
     }
 
-    const businessRequests = []
-    for (const plan of plans) {
-      businessRequests.push(appendRowRequest(sheetIds.input, plan.inputCells))
-    }
-    for (const plan of plans) {
-      for (const rowIndex0 of plan.dataRowIndexes) {
-        businessRequests.push(statusRequest(sheetIds.data, rowIndex0, DATA_STATUS_COLUMN_INDEX, 'Done'))
-        businessRequests.push(statusRequest(sheetIds.data, rowIndex0, DATA_DOWNLOAD_STATUS_COLUMN_INDEX, 'NO'))
-      }
-    }
-    for (const plan of plans) {
-      businessRequests.push(statusRequest(
-        sheetIds.audit,
-        preparedMatches.get(plan.operationId).rowIndex0,
-        AUDIT_STATE_COLUMN_INDEX,
-        'COMMITTED',
-      ))
-    }
+    const businessRequests = buildBusinessBatchRequests(plans, {
+      dataSheetId: sheetIds.data,
+      inputSheetId: sheetIds.input,
+      auditSheetId: sheetIds.audit,
+      auditRowIndexes: plans.map(plan => preparedMatches.get(plan.operationId).rowIndex0),
+    })
 
     // Single atomic business batchUpdate; never retry non-idempotent append.
     // If the transport throws/times out, exact read-back below determines the outcome.
@@ -853,9 +977,6 @@ export function createFeedbackWriter({
       return { id: article.id, sourceVersion: article.sourceVersion }
     })
 
-    const expectedIds = articles.map((_, index) => `${snapshot.id}:${index}`)
-    const expectedSet = new Set(expectedIds)
-
     let owner
     let entries
     try {
@@ -865,33 +986,14 @@ export function createFeedbackWriter({
       throw fault('SERVICE_UNAVAILABLE')
     }
 
-    const seen = new Set()
-    const byId = new Map()
-    for (const entry of entries) {
-      if (seen.has(entry.operationId)) {
-        if (expectedSet.has(entry.operationId)) {
-          return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0 }
-        }
-        continue
-      }
-      seen.add(entry.operationId)
-      byId.set(entry.operationId, entry)
-    }
-
-    const present = expectedIds.map(id => byId.get(id)).filter(Boolean)
-    if (present.length === 0) {
-      const unresolved = entries.some(entry => entry.state !== 'COMMITTED')
-      // Gate still owned by this export: a write may be in flight, never safe-retry.
-      if (owner === snapshot.id || unresolved) {
-        return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0 }
-      }
-      return { state: 'NOT_COMMITTED', articleCount: articles.length, committedCount: 0 }
-    }
-    if (present.length !== articles.length) {
-      return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0 }
-    }
-    if (!present.every(entry => entry.state === 'COMMITTED')) {
-      return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0 }
+    const auditCheck = evaluateOperationAudit({
+      operationId: snapshot.id,
+      articles,
+      entries,
+      owner,
+    })
+    if (auditCheck.state !== 'READY_FOR_READBACK') {
+      return { state: auditCheck.state, articleCount: articles.length, committedCount: 0 }
     }
 
     let tables
@@ -901,30 +1003,18 @@ export function createFeedbackWriter({
       throw fault('SERVICE_UNAVAILABLE')
     }
 
-    let parsed
-    try {
-      parsed = parseBucketSource({ dataRows: tables.dataRows, inputRows: tables.inputRows })
-    } catch {
-      return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount: 0 }
+    const verified = verifyOperationTables({
+      actorId: snapshot.actorId,
+      articles,
+      expectedIds: auditCheck.expectedIds,
+      byId: auditCheck.byId,
+      tables,
+    })
+    return {
+      state: verified.state,
+      articleCount: verified.articleCount,
+      committedCount: verified.committedCount,
     }
-
-    let committedCount = 0
-    for (let index = 0; index < articles.length; index += 1) {
-      if (verifyInspectArticle({
-        inputRows: tables.inputRows,
-        parsed,
-        entry: byId.get(expectedIds[index]),
-        article: articles[index],
-        actorId: snapshot.actorId,
-      })) {
-        committedCount += 1
-      }
-    }
-
-    if (committedCount !== articles.length) {
-      return { state: 'UNCONFIRMED', articleCount: articles.length, committedCount }
-    }
-    return { state: 'COMMITTED', articleCount: articles.length, committedCount }
   }
 
   return {

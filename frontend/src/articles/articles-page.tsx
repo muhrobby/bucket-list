@@ -1,5 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircleIcon, ArrowLeftIcon, RefreshCwIcon } from "lucide-react"
+import {
+  AlertCircleIcon,
+  ArrowLeftIcon,
+  FileSpreadsheetIcon,
+  RefreshCwIcon,
+} from "lucide-react"
 import {
   articleDetailPath,
   articleListPath,
@@ -11,8 +16,10 @@ import {
 } from "@/articles/api"
 import { ArticleDetail } from "@/articles/article-detail"
 import { ArticleList } from "@/articles/article-list"
+import { StoreArticleSummary } from "@/articles/store-article-summary"
 import { useAuth } from "@/auth/auth-provider"
 import { FeedbackImportDialog } from "@/feedback/feedback-import-dialog"
+import { isStoredOperationLocked } from "@/feedback/import-api"
 import { SessionError } from "@/auth/session"
 import { ArticleShell } from "@/components/article-shell"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -92,17 +99,19 @@ export function ArticlesPage() {
   const [focusFeedbackResult, setFocusFeedbackResult] = useState(false)
   const [cachedFeedbackOptions, setCachedFeedbackOptions] =
     useState<FeedbackOptionsResponse | null>(null)
+  const identityKey = `${user?.id ?? ""}:${user?.storeCode ?? ""}`
   const [offlineImportLocked, setOfflineImportLocked] = useState(() => {
     try {
-      return sessionStorage.getItem(
-        `bucket-list:v1:feedback-import-uncertain:${user?.id ?? ""}:${user?.storeCode ?? ""}`
-      ) === "1"
+      return isStoredOperationLocked(window.sessionStorage, identityKey)
     } catch {
       return false
     }
   })
   const [offlineImportBusy, setOfflineImportBusy] = useState(false)
-  const identityKey = `${user?.id ?? ""}:${user?.storeCode ?? ""}`
+  const [importDialogOpen, setImportDialogOpen] = useState(false)
+  const pendingImportFocusReturnRef = useRef(false)
+  const importTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const pageHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const listHeadingRef = useRef<HTMLHeadingElement | null>(null)
   const detailHeadingRef = useRef<HTMLHeadingElement | null>(null)
 
@@ -367,6 +376,37 @@ export function ArticlesPage() {
     setOfflineImportLocked(false)
   }, [])
 
+  const handleImportDialogOpenChange = useCallback((nextOpen: boolean) => {
+    setImportDialogOpen(nextOpen)
+    if (nextOpen) {
+      pendingImportFocusReturnRef.current = false
+      return
+    }
+    window.requestAnimationFrame(() => {
+      if (importTriggerRef.current?.isConnected) {
+        importTriggerRef.current.focus()
+      } else {
+        pageHeadingRef.current?.focus()
+        pendingImportFocusReturnRef.current = true
+      }
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!pendingImportFocusReturnRef.current || importDialogOpen || loading) return
+    if (selectedId === null && list) {
+      if (importTriggerRef.current?.isConnected) {
+        importTriggerRef.current.focus()
+      } else {
+        listHeadingRef.current?.focus()
+      }
+      pendingImportFocusReturnRef.current = false
+    } else if (!loading) {
+      pageHeadingRef.current?.focus()
+      pendingImportFocusReturnRef.current = false
+    }
+  }, [importDialogOpen, list, loading, selectedId])
+
   const activeMeta = detail ?? list
 
   return (
@@ -397,6 +437,13 @@ export function ArticlesPage() {
         </Suspense>
       ) : null}
       <div hidden={monitoringVisible}>
+      <h2
+        ref={pageHeadingRef}
+        tabIndex={-1}
+        className="sr-only outline-none"
+      >
+        Daftar Artikel Toko
+      </h2>
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
@@ -423,20 +470,25 @@ export function ArticlesPage() {
         </div>
 
         {loading ? (
-          <Card>
-            <CardContent
-              role="status"
-              aria-live="polite"
-              className="flex items-center justify-center gap-3 py-12"
-            >
-              <Spinner />
-              <span className="text-sm text-muted-foreground">
-                {selectedId === null
-                  ? "Memuat daftar artikel..."
-                  : "Memuat detail artikel..."}
-              </span>
-            </CardContent>
-          </Card>
+          <>
+            {selectedId === null ? (
+              <StoreArticleSummary summary={null} loading />
+            ) : null}
+            <Card>
+              <CardContent
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-center gap-3 py-12"
+              >
+                <Spinner />
+                <span className="text-sm text-muted-foreground">
+                  {selectedId === null
+                    ? "Memuat daftar artikel..."
+                    : "Memuat detail artikel..."}
+                </span>
+              </CardContent>
+            </Card>
+          </>
         ) : null}
 
         {!loading && error ? (
@@ -509,27 +561,35 @@ export function ArticlesPage() {
           ) : null}
 
         {!loading && !error && selectedId === null && list ? (
-          <ArticleList
-            data={list}
-            filters={filters}
-            onFilters={setFilters}
-            onSelect={handleSelectArticle}
-            listHeadingRef={listHeadingRef}
-            returnFocusId={
-              pendingReturnFocus ? (lastSelectedId ?? "__heading__") : null
-            }
-            onReturnFocusHandled={handleReturnFocusHandled}
-            actions={
-              <FeedbackImportDialog
-                key={identityKey}
-                identityKey={identityKey}
-                q={filters.q}
-                batch={filters.batch}
-                onCommitted={handleOfflineImportCommitted}
-                onAmbiguityChange={handleOfflineAmbiguityChange}
-              />
-            }
-          />
+          <>
+            <StoreArticleSummary summary={list.storeSummary} />
+            <ArticleList
+              data={list}
+              filters={filters}
+              onFilters={setFilters}
+              onSelect={handleSelectArticle}
+              listHeadingRef={listHeadingRef}
+              returnFocusId={
+                pendingReturnFocus ? (lastSelectedId ?? "__heading__") : null
+              }
+              onReturnFocusHandled={handleReturnFocusHandled}
+              actions={
+                <Button
+                  ref={importTriggerRef}
+                  type="button"
+                  variant="outline"
+                  className="rounded-full"
+                  onClick={() => setImportDialogOpen(true)}
+                >
+                  <FileSpreadsheetIcon
+                    data-icon="inline-start"
+                    aria-hidden="true"
+                  />
+                  Feedback via Excel
+                </Button>
+              }
+            />
+          </>
         ) : null}
 
         {!loading && !error && selectedId !== null && detail ? (
@@ -562,6 +622,15 @@ export function ArticlesPage() {
         ) : null}
       </div>
       </div>
+
+      <FeedbackImportDialog
+        key={identityKey}
+        open={importDialogOpen}
+        onOpenChange={handleImportDialogOpenChange}
+        identityKey={identityKey}
+        onCommitted={handleOfflineImportCommitted}
+        onAmbiguityChange={handleOfflineAmbiguityChange}
+      />
 
       <AlertDialog
         open={pendingNavigation !== null}

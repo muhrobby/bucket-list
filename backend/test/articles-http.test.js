@@ -10,7 +10,7 @@ import { fault } from '../src/errors.js'
 import { rawSource } from './bucket-fixtures.js'
 import { makeEnv, makeMaster, makeSessions } from './helpers.js'
 
-const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Feedback-Result'
+const EXPOSED_HEADERS = 'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Export-Editable-Count, X-Export-Operator-Count, X-Export-Part-Count, X-Feedback-Result, X-Feedback-Legacy-Export-Id'
 
 async function startServer(t, app) {
   const server = app.listen(0, '127.0.0.1')
@@ -98,6 +98,7 @@ test('GET /api/v1/articles dan detail memakai Bearer, membatasi store, dan menol
   assert.equal(listRes.headers.get('cache-control'), 'no-store')
   const listBody = await listRes.json()
   assert.equal(listBody.total, 1)
+  assert.deepEqual(listBody.storeSummary, { total: 1, done: 0, pending: 1, review: 0 })
   assert.equal(listBody.items.length, 1)
   assert.equal(listBody.items[0].storeCode, 'A492')
   assert.equal('totalUnrealizedSales' in listBody.items[0], false)

@@ -13,6 +13,7 @@ import {
   SessionError,
   type FeedbackFileResponse,
   type Identity,
+  type ProgressiveFeedbackFileResponse,
   type SessionClient,
   type StoragePort,
   type User,
@@ -40,6 +41,12 @@ export type AuthContextValue = {
     signal?: AbortSignal
   ) => Promise<FeedbackFileResponse>
   feedbackFileStatus: (exportId: string, signal?: AbortSignal) => Promise<unknown>
+  progressiveFeedbackFile: (
+    path: string,
+    method: "GET" | "POST",
+    body?: unknown | Blob,
+    signal?: AbortSignal
+  ) => Promise<ProgressiveFeedbackFileResponse>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -327,6 +334,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [requireClient, handleAuthFailure]
   )
 
+  const progressiveFeedbackFile = useCallback(
+    async (
+      path: string,
+      method: "GET" | "POST",
+      body?: unknown | Blob,
+      signal?: AbortSignal
+    ): Promise<ProgressiveFeedbackFileResponse> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.progressiveFeedbackFile(path, method, body, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
+  )
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -340,6 +366,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       post,
       feedbackFile,
       feedbackFileStatus,
+      progressiveFeedbackFile,
     }),
     [
       status,
@@ -353,6 +380,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       post,
       feedbackFile,
       feedbackFileStatus,
+      progressiveFeedbackFile,
     ]
   )
 

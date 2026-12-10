@@ -880,3 +880,276 @@ test("post membedakan 401/403, 409/429/503, external abort, timeout/network tanp
     path: `${baseUrl}/articles/A492%3A001/feedback`,
   })
 })
+
+test("progressiveFeedbackFile mengizinkan tepat 5 route §4 dan menolak path asing/query/hash/method salah sebelum fetch", async () => {
+  const validId = "3f0c1f0a-1111-4222-8333-944455556666"
+  let calls = 0
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+  const client = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      calls += 1
+      return json({})
+    },
+    now,
+  })
+
+  const badCases: Array<[string, "GET" | "POST", unknown]> = [
+    ["https://evil.invalid/feedback-exports/progressive", "POST", {}],
+    ["//evil.invalid/feedback-exports/progressive", "POST", {}],
+    ["/feedback-exports/progressive?x=1", "POST", {}],
+    ["/feedback-exports/progressive#frag", "POST", {}],
+    ["/feedback-exports/progressive/", "POST", {}],
+    ["/feedback-exports/progressive", "GET", undefined],
+    ["/feedback-exports/progressive/validate?a=1", "POST", new Blob([new Uint8Array([1])])],
+    ["/feedback-exports/progressive/validate", "GET", undefined],
+    ["/feedback-exports/progressive/validate", "POST", {}],
+    [`/feedback-exports/progressive/operations/${validId}/confirm?a=1`, "POST", {}],
+    [`/feedback-exports/progressive/operations/not-uuid/confirm`, "POST", {}],
+    [`/feedback-exports/progressive/operations/${validId}/confirm`, "GET", undefined],
+    [`/feedback-exports/progressive/operations/${validId}/status?a=1`, "GET", undefined],
+    [`/feedback-exports/progressive/operations/${validId}/status`, "POST", {}],
+    [`/feedback-exports/progressive/operations/${validId}/status`, "GET", { bad: true }],
+    [`/feedback-exports/progressive/corrections/${validId}?a=1`, "GET", undefined],
+    [`/feedback-exports/progressive/corrections/not-uuid`, "GET", undefined],
+    [`/feedback-exports/progressive/corrections/${validId}`, "POST", {}],
+    [`/feedback-exports/progressive/corrections/${validId}`, "GET", { bad: true }],
+  ]
+
+  for (const [path, method, body] of badCases) {
+    await assert.rejects(
+      client.progressiveFeedbackFile(path, method, body),
+      (err: unknown) => {
+        assert.ok(err instanceof SessionError)
+        assert.equal(err.code, "INVALID_REQUEST")
+        assert.equal(err.status, 400)
+        return true
+      }
+    )
+  }
+  assert.equal(calls, 0)
+})
+
+test("progressiveFeedbackFile GET read-only tanpa body dan tanpa token di URL, serta abort/logout/401 lama aman", async () => {
+  const validId = "7d1c1f0b-1111-4222-8333-944455556677"
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+
+  // GET status read-only without token in URL or body
+  const statusClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async (input, init) => {
+      assert.equal(
+        String(input),
+        `${baseUrl}/feedback-exports/progressive/operations/${validId}/status`
+      )
+      assert.equal(String(input).includes(token), false)
+      assert.equal(init?.method, "GET")
+      assert.equal(init?.body, undefined)
+      assert.equal(init?.credentials, "omit")
+      assert.equal(init?.cache, "no-store")
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`)
+      return json({ previewId: validId, state: "NOT_COMMITTED" })
+    },
+    now,
+  })
+
+  const res = await statusClient.progressiveFeedbackFile(
+    `/feedback-exports/progressive/operations/${validId}/status`,
+    "GET"
+  )
+  assert.equal(res.status, 200)
+  assert.equal(res.kind, "json")
+  assert.deepEqual(res.value, { previewId: validId, state: "NOT_COMMITTED" })
+
+  // Logout saat request pending -> AbortError
+  {
+    const logoutStorage = makeMemoryStorage()
+    logoutStorage.setItem("bucket-list:v1:token", token)
+    let release!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve
+    })
+    const client = createSessionClient({
+      baseUrl,
+      storage: logoutStorage,
+      fetchImpl: async (input) => {
+        if (String(input).endsWith("/auth/logout")) return new Response(null, { status: 204 })
+        return pending
+      },
+      now,
+    })
+
+    const req = client.progressiveFeedbackFile(
+      `/feedback-exports/progressive/operations/${validId}/status`,
+      "GET"
+    )
+    const rejected = assert.rejects(req, { name: "AbortError" })
+    await client.logout()
+    release(json({ previewId: validId, state: "NOT_COMMITTED" }))
+    await rejected
+    assert.equal(logoutStorage.getItem("bucket-list:v1:token"), null)
+  }
+
+  // 401 terlambat dari generation lama tidak menghapus sesi login baru
+  {
+    const staleStorage = makeMemoryStorage()
+    staleStorage.setItem("bucket-list:v1:token", token)
+    let release!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      release = resolve
+    })
+    const userB = { ...user, id: "u-b", storeCode: "B001" }
+    const client = createSessionClient({
+      baseUrl,
+      storage: staleStorage,
+      fetchImpl: async (input) => {
+        if (String(input).endsWith("/auth/login")) {
+          return json({ token: tokenB, user: userB, expiresAt })
+        }
+        return pending
+      },
+      now,
+    })
+
+    const staleReq = client.progressiveFeedbackFile(
+      `/feedback-exports/progressive/operations/${validId}/status`,
+      "GET"
+    )
+    const rejected = assert.rejects(staleReq, { name: "AbortError" })
+    await client.login("00123", "other")
+    release(json({ error: { code: "SESSION_INVALID", message: "Sesi habis" } }, 401))
+    await rejected
+    assert.equal(staleStorage.getItem("bucket-list:v1:token"), tokenB)
+  }
+})
+
+test("progressiveFeedbackFile menjaga batas ukuran respons melalui Content-Length dan stream byte counter", async () => {
+  const XLSX_MIME =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  const ZIP_MIME = "application/zip"
+  const storage = makeMemoryStorage()
+  storage.setItem("bucket-list:v1:token", token)
+
+  // Content-Length melebihi 2 MiB untuk XLSX -> ditolak tanpa membaca penuh
+  let streamPulled = false
+  const oversizedHeaderClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            streamPulled = true
+            controller.enqueue(new Uint8Array(1024))
+            controller.close()
+          },
+        },
+        { highWaterMark: 0 }
+      )
+      return new Response(stream, {
+        status: 201,
+        headers: {
+          "Content-Type": XLSX_MIME,
+          "Content-Length": String(2 * 1024 * 1024 + 1),
+          "X-Export-Count": "10",
+          "X-Export-Editable-Count": "10",
+          "X-Export-Operator-Count": "0",
+          "X-Export-Part-Count": "1",
+        },
+      })
+    },
+    now,
+  })
+  await assert.rejects(
+    oversizedHeaderClient.progressiveFeedbackFile("/feedback-exports/progressive", "POST", {}),
+    (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.code, "INVALID_RESPONSE")
+      assert.equal(err.status, 502)
+      return true
+    }
+  )
+  assert.equal(streamPulled, false)
+
+  // Stream tanpa Content-Length melebihi 2 MiB untuk XLSX -> dihentikan dan ditolak
+  let chunksProduced = 0
+  const oversizedStreamClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          chunksProduced += 1
+          controller.enqueue(new Uint8Array(512 * 1024))
+          if (chunksProduced >= 20) controller.close()
+        },
+      })
+      return new Response(stream, {
+        status: 201,
+        headers: {
+          "Content-Type": XLSX_MIME,
+          "X-Export-Count": "10",
+          "X-Export-Editable-Count": "10",
+          "X-Export-Operator-Count": "0",
+          "X-Export-Part-Count": "1",
+        },
+      })
+    },
+    now,
+  })
+  await assert.rejects(
+    oversizedStreamClient.progressiveFeedbackFile("/feedback-exports/progressive", "POST", {}),
+    (err: unknown) => {
+      assert.ok(err instanceof SessionError)
+      assert.equal(err.code, "INVALID_RESPONSE")
+      assert.equal(err.status, 502)
+      return true
+    }
+  )
+  assert.ok(chunksProduced < 10, `expected early stream abort, got ${chunksProduced} chunks`)
+
+  // ZIP 3 MiB valid (di atas 2 MiB XLSX, di bawah 16 MiB ZIP) -> diterima
+  const zipClient = createSessionClient({
+    baseUrl,
+    storage,
+    fetchImpl: async () => {
+      let sent = 0
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (sent >= 3) {
+            controller.close()
+            return
+          }
+          sent += 1
+          controller.enqueue(new Uint8Array(1024 * 1024))
+        },
+      })
+      return new Response(stream, {
+        status: 201,
+        headers: {
+          "Content-Type": ZIP_MIME,
+          "Content-Disposition": 'attachment; filename="feedback-toko.zip"',
+          "X-Export-Count": "250",
+          "X-Export-Editable-Count": "250",
+          "X-Export-Operator-Count": "0",
+          "X-Export-Part-Count": "2",
+        },
+      })
+    },
+    now,
+  })
+  const zipRes = await zipClient.progressiveFeedbackFile(
+    "/feedback-exports/progressive",
+    "POST",
+    {}
+  )
+  assert.equal(zipRes.status, 201)
+  assert.equal(zipRes.kind, "file")
+  assert.equal(zipRes.mime, ZIP_MIME)
+  assert.equal(zipRes.blob?.size, 3 * 1024 * 1024)
+  assert.equal(zipRes.partCount, 2)
+})

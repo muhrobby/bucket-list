@@ -5,20 +5,38 @@ import {
   ERROR_HEADER,
   IMPORT_LIMITS,
   INPUT_HEADERS,
+  PROGRESSIVE_LIMITS,
   SOURCE_HEADERS,
+  STATUS_HEADERS,
   TEMPLATE_VERSION,
+  TEMPLATE_VERSION_V2,
 } from './feedback-import-contract.js'
 import { fault } from './errors.js'
 
 export const SHEET_NAMES = Object.freeze({
   feedback: 'Feedback',
+  status: 'Status Artikel',
   guide: 'Petunjuk',
   reference: 'Referensi',
   metadata: 'Metadata',
   fileErrors: 'Kesalahan File',
 })
 
-const ALLOWED_SHEETS = new Set(Object.values(SHEET_NAMES))
+const ALLOWED_SHEETS_V1 = new Set([
+  SHEET_NAMES.feedback,
+  SHEET_NAMES.guide,
+  SHEET_NAMES.reference,
+  SHEET_NAMES.metadata,
+  SHEET_NAMES.fileErrors,
+])
+const ALLOWED_SHEETS_V2 = new Set([
+  SHEET_NAMES.feedback,
+  SHEET_NAMES.status,
+  SHEET_NAMES.guide,
+  SHEET_NAMES.reference,
+  SHEET_NAMES.metadata,
+  SHEET_NAMES.fileErrors,
+])
 const TP_OPTIONS_NAME = 'TP_OPTIONS'
 const REASON_OPTIONS_NAME = 'REASON_OPTIONS'
 const FEEDBACK_COLUMNS = SOURCE_HEADERS.length + INPUT_HEADERS.length
@@ -95,15 +113,16 @@ function applyListValidation(cell, name, title, message) {
   }
 }
 
-/**
- * Build the export template or the correction workbook from trusted snapshot data.
- * Rows come from a decoded upload; never trust uploaded files as a base workbook.
- */
-export async function buildFeedbackWorkbook(snapshot, { rows = [], issues = [] } = {}) {
-  if (!snapshot || !Array.isArray(snapshot.articles) || snapshot.articles.length === 0) {
-    throw fault('SERVICE_UNAVAILABLE')
-  }
+function populateGuideSheet(workbook) {
+  const guide = workbook.addWorksheet(SHEET_NAMES.guide)
+  GUIDE_LINES.forEach((line, index) => {
+    const cell = writeTextCell(guide, index + 1, 1, line)
+    cell.protection = { locked: true }
+  })
+  return guide
+}
 
+async function populateFeedbackAndReference(workbook, snapshot, { rows = [], issues = [] } = {}) {
   const safeIssues = normalizeIssues(issues)
   const correction = safeIssues.length > 0
   const submitted = (Array.isArray(rows) ? rows : []).map(row => ({
@@ -128,13 +147,6 @@ export async function buildFeedbackWorkbook(snapshot, { rows = [], issues = [] }
       messages: [message],
     })
   }
-
-  const workbook = new ExcelJS.Workbook()
-  const guide = workbook.addWorksheet(SHEET_NAMES.guide)
-  GUIDE_LINES.forEach((line, index) => {
-    const cell = writeTextCell(guide, index + 1, 1, line)
-    cell.protection = { locked: true }
-  })
 
   const feedback = workbook.addWorksheet(SHEET_NAMES.feedback)
 
@@ -168,6 +180,10 @@ export async function buildFeedbackWorkbook(snapshot, { rows = [], issues = [] }
   feedback.autoFilter = { from: 'A1', to: `${lastColumn}${Math.max(1, dataRows.length + 1)}` }
   await feedback.protect(`fb-${Math.random().toString(36).slice(2)}`, { spinCount: 1000 })
 
+  return { safeIssues }
+}
+
+async function populateReferenceSheet(workbook, snapshot) {
   const reference = workbook.addWorksheet(SHEET_NAMES.reference)
   writeTextCell(reference, 1, 1, 'TP').protection = { locked: true }
   writeTextCell(reference, 1, 2, 'Reason').protection = { locked: true }
@@ -190,15 +206,36 @@ export async function buildFeedbackWorkbook(snapshot, { rows = [], issues = [] }
   )
   reference.state = 'veryHidden'
   await reference.protect(`rf-${Math.random().toString(36).slice(2)}`, { spinCount: 1000 })
+}
 
+async function populateStatusSheet(workbook, statusRows) {
+  const status = workbook.addWorksheet(SHEET_NAMES.status)
+  STATUS_HEADERS.forEach((header, index) => {
+    writeTextCell(status, 1, index + 1, header).protection = { locked: true }
+  })
+  statusRows.forEach((row, index) => {
+    const excelRow = index + 2
+    for (let col = 0; col < STATUS_HEADERS.length; col += 1) {
+      const value = typeof row?.[col] === 'string' ? row[col] : ''
+      writeTextCell(status, excelRow, col + 1, value).protection = { locked: true }
+    }
+  })
+  status.views = [{ state: 'frozen', ySplit: 1 }]
+  status.autoFilter = { from: 'A1', to: `G${Math.max(1, statusRows.length + 1)}` }
+  await status.protect(`st-${Math.random().toString(36).slice(2)}`, { spinCount: 1000 })
+}
+
+async function populateMetadataSheet(workbook, { templateVersion, exportId }) {
   const metadata = workbook.addWorksheet(SHEET_NAMES.metadata)
   writeTextCell(metadata, 1, 1, 'templateVersion').protection = { locked: true }
-  writeTextCell(metadata, 1, 2, TEMPLATE_VERSION).protection = { locked: true }
+  writeTextCell(metadata, 1, 2, templateVersion).protection = { locked: true }
   writeTextCell(metadata, 2, 1, 'exportId').protection = { locked: true }
-  writeTextCell(metadata, 2, 2, String(snapshot.id)).protection = { locked: true }
+  writeTextCell(metadata, 2, 2, exportId).protection = { locked: true }
   metadata.state = 'veryHidden'
   await metadata.protect(`md-${Math.random().toString(36).slice(2)}`, { spinCount: 1000 })
+}
 
+function populateFileErrorsSheet(workbook, safeIssues) {
   const fileIssues = safeIssues.filter(issue => issue.column === 'File' || issue.row === 0)
   if (fileIssues.length > 0) {
     const errors = workbook.addWorksheet(SHEET_NAMES.fileErrors)
@@ -209,6 +246,66 @@ export async function buildFeedbackWorkbook(snapshot, { rows = [], issues = [] }
       writeTextCell(errors, index + 2, 2, issue.message)
     })
   }
+}
+
+/**
+ * Build the export template or the correction workbook from trusted snapshot data.
+ * Rows come from a decoded upload; never trust uploaded files as a base workbook.
+ */
+export async function buildFeedbackWorkbook(snapshot, { rows = [], issues = [], statusRows = [] } = {}) {
+  if (!snapshot || !Array.isArray(snapshot.articles) || snapshot.articles.length === 0) {
+    throw fault('SERVICE_UNAVAILABLE')
+  }
+
+  const isV2 = snapshot.version === TEMPLATE_VERSION_V2
+  const workbook = new ExcelJS.Workbook()
+  populateGuideSheet(workbook)
+  const { safeIssues } = await populateFeedbackAndReference(workbook, snapshot, { rows, issues })
+  if (isV2 && Array.isArray(statusRows) && statusRows.length > 0) {
+    await populateStatusSheet(workbook, statusRows)
+  }
+  await populateReferenceSheet(workbook, snapshot)
+  await populateMetadataSheet(workbook, {
+    templateVersion: isV2 ? TEMPLATE_VERSION_V2 : TEMPLATE_VERSION,
+    exportId: String(snapshot.id),
+  })
+  populateFileErrorsSheet(workbook, safeIssues)
+
+  const buffer = await workbook.xlsx.writeBuffer()
+  return Buffer.from(buffer)
+}
+
+/**
+ * Build a progressive v2 workbook (editable Feedback + optional Status Artikel,
+ * or read-only Status Artikel only when snapshot is null).
+ */
+export async function buildProgressiveFeedbackWorkbook({ snapshot = null, statusRows = [], rows = [], issues = [] } = {}) {
+  if (!Array.isArray(statusRows)) throw fault('SERVICE_UNAVAILABLE')
+
+  if (snapshot !== null) {
+    if (!Array.isArray(snapshot.articles) || snapshot.articles.length === 0) {
+      throw fault('SERVICE_UNAVAILABLE')
+    }
+    if (snapshot.articles.length + statusRows.length > PROGRESSIVE_LIMITS.articlesPerPart) {
+      throw fault('SERVICE_UNAVAILABLE')
+    }
+    return buildFeedbackWorkbook(
+      { ...snapshot, version: TEMPLATE_VERSION_V2 },
+      { rows, issues, statusRows },
+    )
+  }
+
+  if (statusRows.length === 0 || statusRows.length > PROGRESSIVE_LIMITS.articlesPerPart) {
+    throw fault('SERVICE_UNAVAILABLE')
+  }
+
+  const workbook = new ExcelJS.Workbook()
+  populateGuideSheet(workbook)
+  await populateStatusSheet(workbook, statusRows)
+  await populateMetadataSheet(workbook, {
+    templateVersion: TEMPLATE_VERSION_V2,
+    exportId: '',
+  })
 
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
@@ -366,7 +463,7 @@ function decodeCell(cell) {
   return { text: String(cell.text ?? ''), failed: true }
 }
 
-function decodeFeedbackSheet(sheet, issues) {
+function decodeFeedbackSheet(sheet, issues, maxRows = MAX_FEEDBACK_ROWS) {
   const rows = []
   if (!sheet) {
     issues.push({ row: 0, column: 'File', code: 'INVALID_STRUCTURE', message: 'File: sheet Feedback tidak ada.' })
@@ -382,7 +479,7 @@ function decodeFeedbackSheet(sheet, issues) {
     return { rows, ok: false }
   }
   if (sheet.columnCount > FEEDBACK_COLUMNS + 1) throw preflightFailure()
-  if (sheet.rowCount > MAX_FEEDBACK_ROWS) {
+  if (sheet.rowCount > maxRows) {
     issues.push({ row: 0, column: 'File', code: 'INVALID_STRUCTURE', message: 'File: jumlah baris Feedback melebihi batas.' })
     return { rows, ok: false }
   }
@@ -441,23 +538,64 @@ function decodeFeedbackSheet(sheet, issues) {
   return { rows, ok: true }
 }
 
+function isStrictMetadataCell(decoded) {
+  return !decoded.failed && decoded.numeric !== true
+}
+
 function decodeMetadata(sheet, issues) {
   const metadata = { templateVersion: '', exportId: '' }
-  if (!sheet) {
+  const fail = () => {
     issues.push({ row: 0, column: 'File', code: 'INVALID_METADATA', message: 'File: metadata template tidak sesuai.' })
     return metadata
   }
-  const a1 = decodeCell(sheet.getCell(1, 1)).text
-  const b1 = decodeCell(sheet.getCell(1, 2)).text
-  const a2 = decodeCell(sheet.getCell(2, 1)).text
-  const b2 = decodeCell(sheet.getCell(2, 2)).text
-  if (a1 !== 'templateVersion' || a2 !== 'exportId' || b1 !== TEMPLATE_VERSION || !UUID_PATTERN.test(b2)) {
-    issues.push({ row: 0, column: 'File', code: 'INVALID_METADATA', message: 'File: metadata template tidak sesuai.' })
+  if (!sheet) return fail()
+  if (sheet.hasMerges || sheet.rowCount > 2 || sheet.columnCount > 2) return fail()
+
+  const a1 = decodeCell(sheet.getCell(1, 1))
+  const b1 = decodeCell(sheet.getCell(1, 2))
+  const a2 = decodeCell(sheet.getCell(2, 1))
+  const b2 = decodeCell(sheet.getCell(2, 2))
+  if (!isStrictMetadataCell(a1) || !isStrictMetadataCell(b1) || !isStrictMetadataCell(a2) || !isStrictMetadataCell(b2)) {
+    return fail()
+  }
+  if (a1.text !== 'templateVersion' || a2.text !== 'exportId') return fail()
+
+  if (b1.text === TEMPLATE_VERSION) {
+    if (!UUID_PATTERN.test(b2.text)) return fail()
+    metadata.templateVersion = TEMPLATE_VERSION
+    metadata.exportId = b2.text.toLowerCase()
     return metadata
   }
-  metadata.templateVersion = b1
-  metadata.exportId = b2.toLowerCase()
-  return metadata
+
+  if (b1.text === TEMPLATE_VERSION_V2) {
+    if (b2.text === '') {
+      metadata.templateVersion = TEMPLATE_VERSION_V2
+      metadata.exportId = ''
+      return metadata
+    }
+    if (!UUID_PATTERN.test(b2.text)) return fail()
+    metadata.templateVersion = TEMPLATE_VERSION_V2
+    metadata.exportId = b2.text.toLowerCase()
+    return metadata
+  }
+
+  return fail()
+}
+
+function verifyStatusSheet(sheet, issues) {
+  if (!sheet) return 0
+  if (sheet.columnCount > PROGRESSIVE_LIMITS.statusColumns) throw preflightFailure()
+  if (sheet.rowCount * PROGRESSIVE_LIMITS.statusColumns > MAX_DECODED_CELLS) throw preflightFailure()
+  if (sheet.rowCount > PROGRESSIVE_LIMITS.maxStatusRowsV2) {
+    issues.push({ row: 0, column: 'File', code: 'INVALID_STRUCTURE', message: 'File: jumlah baris Status Artikel melebihi batas.' })
+    return 0
+  }
+  let dataRows = 0
+  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    const row = sheet.findRow(rowNumber)
+    if (row?.hasValues) dataRows += 1
+  }
+  return dataRows
 }
 
 /**
@@ -475,15 +613,42 @@ export async function decodeFeedbackWorkbook(buffer) {
   }
 
   const issues = []
+  const metadata = decodeMetadata(workbook.getWorksheet(SHEET_NAMES.metadata), issues)
+  const allowedSheets = metadata.templateVersion === TEMPLATE_VERSION_V2
+    ? ALLOWED_SHEETS_V2
+    : ALLOWED_SHEETS_V1
+
   for (const sheet of workbook.worksheets) {
-    if (!ALLOWED_SHEETS.has(sheet.name)) {
+    if (!allowedSheets.has(sheet.name)) {
       issues.push({ row: 0, column: 'File', code: 'INVALID_STRUCTURE', message: 'File: sheet tidak dikenal.' })
       return { metadata: { templateVersion: '', exportId: '' }, headers: [], rows: [], issues }
     }
   }
 
-  const metadata = decodeMetadata(workbook.getWorksheet(SHEET_NAMES.metadata), issues)
-  const decoded = decodeFeedbackSheet(workbook.getWorksheet(SHEET_NAMES.feedback), issues)
+  const statusSheet = workbook.getWorksheet(SHEET_NAMES.status)
+  const feedbackSheet = workbook.getWorksheet(SHEET_NAMES.feedback)
+  const statusDataRows = metadata.templateVersion === TEMPLATE_VERSION_V2
+    ? verifyStatusSheet(statusSheet, issues)
+    : 0
+
+  if (metadata.templateVersion === TEMPLATE_VERSION_V2 && metadata.exportId === '') {
+    if (!feedbackSheet) {
+      throw fault('READ_ONLY_WORKBOOK')
+    }
+    issues.push({ row: 0, column: 'File', code: 'INVALID_METADATA', message: 'File: metadata template tidak sesuai.' })
+  }
+
+  const maxFeedbackRows = metadata.templateVersion === TEMPLATE_VERSION_V2
+    ? PROGRESSIVE_LIMITS.maxFeedbackRowsV2
+    : MAX_FEEDBACK_ROWS
+  const decoded = decodeFeedbackSheet(feedbackSheet, issues, maxFeedbackRows)
+
+  if (
+    metadata.templateVersion === TEMPLATE_VERSION_V2
+    && decoded.rows.length + statusDataRows > PROGRESSIVE_LIMITS.articlesPerPart
+  ) {
+    issues.push({ row: 0, column: 'File', code: 'INVALID_STRUCTURE', message: 'File: jumlah artikel dalam workbook melebihi batas.' })
+  }
 
   return {
     metadata,

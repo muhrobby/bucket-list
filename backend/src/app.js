@@ -44,7 +44,16 @@ function mapPublicError(error) {
   return fault('INTERNAL_ERROR')
 }
 
-export function createApp({ config, auth, limiter, articles, feedback, feedbackImport, monitoring }) {
+export function createApp({
+  config,
+  auth,
+  limiter,
+  articles,
+  feedback,
+  feedbackImport,
+  progressiveFeedbackImport,
+  monitoring,
+}) {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
   const requireStore = createRequireStore({ auth, limiter, config })
@@ -76,7 +85,7 @@ export function createApp({ config, auth, limiter, articles, feedback, feedbackI
     res.set('Access-Control-Allow-Origin', origin)
     res.set(
       'Access-Control-Expose-Headers',
-      'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Feedback-Result',
+      'Retry-After, Content-Disposition, X-Export-Id, X-Export-Expires-At, X-Export-Count, X-Export-Total-Pending, X-Export-Editable-Count, X-Export-Operator-Count, X-Export-Part-Count, X-Feedback-Result, X-Feedback-Legacy-Export-Id',
     )
 
     if (req.method === 'OPTIONS') {
@@ -279,8 +288,8 @@ export function createApp({ config, auth, limiter, articles, feedback, feedbackI
   // 7e. Protected offline feedback export/import routes
   app.use(
     IMPORT_BASE,
-    feedbackImport
-      ? createFeedbackImportRouter({ config, auth, limiter, feedbackImport })
+    feedbackImport || progressiveFeedbackImport
+      ? createFeedbackImportRouter({ config, auth, limiter, feedbackImport, progressiveFeedbackImport })
       // Absent dependency keeps old callers working while routes answer 503.
       : (_req, _res, next) => next(fault('SERVICE_UNAVAILABLE')),
   )
