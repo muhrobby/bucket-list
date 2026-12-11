@@ -46,6 +46,8 @@ test('preview and confirm preserve historical rows and append only fresh occurre
   assert.deepEqual(rows.slice(0, before.length), before)
   assert.equal(rows.length, before.length + 1)
   assert.equal(rows.at(-1)[19], '')
+  // Full 20-cell shape of the appended occurrence, including Created at.
+  assert.deepEqual(rows.at(-1), [rows.at(-1)[0], '04/01/2026 10:32:00', '04/01/2026 10:32:00', '', '', 'A398', '', 'INV', '10142286', '', '', '10', '1', 'Not Done', '4/1/2026 13:00:00', 'Admin Satu', 'A398:10142286:01-04-2026', 'Batch : 01-04-2026', 'A3981014228604/01/2026 10:32:00', ''])
   assert.equal(writes, 1)
   assert.deepEqual(await service.confirm(admin, preview.previewId), result)
   assert.equal(writes, 1)
@@ -476,3 +478,34 @@ for (const mode of ['timeout accepted append', 'concurrent prepared operation'])
     assert.equal(writes, mode === 'timeout accepted append' ? 1 : 0)
   })
 }
+
+test('appended Created at matches the staging format (12/9/2026 16:59:16) and 09-12-2026 labels', async () => {
+  const { DATA_HEADERS } = await import('../src/source-import-service.js')
+  const rows = [DATA_HEADERS]
+  const previews = new Map()
+  const operations = new Map()
+  let writes = 0
+  const service = createSourceImportService({
+    readWorkbook: async () => [{ rowNumber: 2, values: ['04/01/2026 10:30:00', '04/01/2026 10:30:00', '', '', 'A398', '', 'INV', '10142286', '', '', '10', '1'], issues: [] }],
+    readRows: async () => structuredClone(rows),
+    appendRows: async entries => { writes++; rows.push(...structuredClone(entries)) },
+    store: {
+      createPreview: async item => { previews.set(item.id, item) }, getPreview: async id => previews.get(id),
+      getOperation: async id => operations.get(id), createOperation: async item => { operations.set(item.id, item) },
+      updateOperation: async item => { operations.set(item.id, item) }, reserve: async () => true,
+    },
+    writers: { acquire: async () => true, release: async () => {} },
+    invalidateBucketCache: async () => {},
+    // 2026-12-09T09:59:16Z == 12/9/2026 16:59:16 in Asia/Jakarta
+    now: () => Date.parse('2026-12-09T09:59:16Z'),
+    timezone: 'Asia/Jakarta',
+  })
+  const actor = { id: 'a', sessionId: 's1', name: 'Admin' }
+  const preview = await service.preview(actor, Buffer.from('x'))
+  assert.equal(preview.batch, 'Batch : 09-12-2026')
+  await service.confirm(actor, preview.previewId)
+  assert.equal(writes, 1)
+  assert.equal(rows[1][14], '12/9/2026 16:59:16')
+  assert.equal(rows[1][17], 'Batch : 09-12-2026')
+  assert.equal(rows[1][16], 'A398:10142286:09-12-2026')
+})
