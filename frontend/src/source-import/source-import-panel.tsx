@@ -294,9 +294,9 @@ export default function SourceImportPanel() {
 
   const runPreview = useCallback(async () => {
     if (!file) return
-    if (!file.name.toLowerCase().endsWith(XLSX_EXTENSION)) {
+    if (!file.name.toLowerCase().endsWith(XLSX_EXTENSION) && !file.name.toLowerCase().endsWith(".csv")) {
       setPreviewError(
-        new SessionError("INVALID_REQUEST", 400, "Pilih file Excel berformat .xlsx.")
+        new SessionError("INVALID_REQUEST", 400, "Pilih file berformat .xlsx atau .csv.")
       )
       return
     }
@@ -601,18 +601,18 @@ export default function SourceImportPanel() {
         <CardHeader>
           <CardTitle>Pilih File</CardTitle>
           <CardDescription>
-            Hanya file .xlsx dengan 12 kolom sumber. Ganti file untuk membatalkan
+            File .xlsx atau .csv dengan 12 kolom sumber. Ganti file untuk membatalkan
             preview sebelumnya.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <FieldGroup className="grid grid-cols-1 gap-3 sm:max-w-md">
             <Field>
-              <FieldLabel htmlFor="source-import-file">File Excel</FieldLabel>
+              <FieldLabel htmlFor="source-import-file">File Excel atau CSV</FieldLabel>
               <Input
                 id="source-import-file"
                 type="file"
-                accept={XLSX_EXTENSION}
+                accept=".xlsx,.csv"
                 disabled={busy}
                 onChange={(event) => handleSelectFile(event.target.files?.[0] ?? null)}
               />
@@ -621,6 +621,10 @@ export default function SourceImportPanel() {
               </FieldDescription>
             </Field>
           </FieldGroup>
+
+          <Button variant="outline" className="w-fit rounded-full" render={<a href={`${import.meta.env.BASE_URL}template-sumber.csv`} download />}>
+            Unduh template CSV
+          </Button>
 
           {upload.kind === "uploading" ? (
             <div role="status" aria-live="polite" className="flex flex-col gap-2">

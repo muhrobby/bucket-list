@@ -9,6 +9,20 @@ const sample = (date = '04/01/2026 10:34') => [
   '10142286', 'Article', 'Incomplete', '12.50', '2',
 ]
 
+test('CSV preserves leading zeros and quoted commas; rejects malformed input', async () => {
+  const row = sample()
+  row[4] = '0012'
+  row[7] = '00034'
+  row[8] = 'Article, special'
+  const line = values => values.map(value => `"${value.replaceAll('"', '""')}"`).join(',')
+  const rows = await readSourceWorkbook(Buffer.from(`${line(SOURCE_HEADERS)}\r\n${line(row)}\r\n`))
+  assert.equal(rows[0].values[4], '0012')
+  assert.equal(rows[0].values[7], '00034')
+  assert.equal(rows[0].values[8], 'Article, special')
+  assert.equal(classify(rows, new Map()).fresh, 1)
+  await assert.rejects(readSourceWorkbook(Buffer.from('"broken')), { code: 'INVALID_WORKBOOK' })
+})
+
 async function fixture(rows, { headers = SOURCE_HEADERS, date1904 = false, edit } = {}) {
   const workbook = new ExcelJS.Workbook()
   workbook.properties.date1904 = date1904

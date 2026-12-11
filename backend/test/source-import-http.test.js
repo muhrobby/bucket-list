@@ -229,6 +229,17 @@ test('preview authenticates, redacts sales value, keeps row detail, and never ec
   assert.equal(body.rows[0].rowNumber, 2)
 })
 
+test('preview accepts CSV with the same authorization and size limits', async t => {
+  const { url, received } = await startFakeApp(t)
+  const response = await postPreview(url, TOKEN.role1, { headers: { 'Content-Type': 'text/csv' }, body: Buffer.from('csv-data') })
+  assert.equal(response.status, 200)
+  assert.deepEqual(Buffer.from(received.preview), Buffer.from('csv-data'))
+  const denied = await postPreview(url, TOKEN.role3, { headers: { 'Content-Type': 'text/csv' } })
+  assert.equal(denied.status, 403)
+  const large = await postPreview(url, TOKEN.role1, { headers: { 'Content-Type': 'text/csv' }, body: Buffer.alloc(IMPORT_LIMITS.uploadBytes + 1, 0x41) })
+  assert.equal(large.status, 413)
+})
+
 test('preview rejects oversized upload with PAYLOAD_TOO_LARGE before the service runs', async t => {
   const { url, calls } = await startFakeApp(t)
   const response = await postPreview(url, TOKEN.role1, { body: Buffer.alloc(IMPORT_LIMITS.uploadBytes + 1, 0x41) })

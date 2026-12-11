@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { Readable } from 'node:stream'
 import { preflightZip } from './feedback-workbook.js'
 import { IMPORT_LIMITS } from './feedback-import-contract.js'
 import { fault } from './errors.js'
@@ -49,9 +50,14 @@ function normalize(value, index) {
 }
 
 async function decode(bytes) {
-  await preflightZip(bytes)
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(bytes)
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    await preflightZip(bytes)
+    await workbook.xlsx.load(bytes)
+  } else {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    await workbook.csv.read(Readable.from([text]), { map: value => value })
+  }
   // No feedback metadata, sheet names, row limits, or protection required.
   if (workbook.worksheets.length !== 1) throw fault('INVALID_WORKBOOK')
   const sheet = workbook.worksheets[0]

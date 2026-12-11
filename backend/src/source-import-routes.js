@@ -43,7 +43,7 @@ export function createSourceImportRouter({ config, auth, limiter, sourceImport }
   const router = express.Router()
   const requireStore = createRequireStore({ auth, limiter, config })
   const parseJson = express.json({ limit: config.jsonBodyLimitBytes, strict: true })
-  const parseUpload = express.raw({ type: XLSX_MIME, limit: IMPORT_LIMITS.uploadBytes })
+  const parseUpload = express.raw({ type: [XLSX_MIME, 'text/csv'], limit: IMPORT_LIMITS.uploadBytes })
 
   const bindSession = (req, res, next) => {
     try {
@@ -120,7 +120,7 @@ export function createSourceImportRouter({ config, auth, limiter, sourceImport }
     bindSession,
     requireAdminRole,
     rejectQuery,
-    requireContentType(XLSX_MIME),
+    requireContentType([XLSX_MIME, 'text/csv']),
     applyFileLimits,
     parseUpload,
     wrap(async (req, res) => {

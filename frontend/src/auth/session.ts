@@ -1461,7 +1461,7 @@ export function createSessionClient(options: {
       try {
         xhr.open("POST", `${baseUrl}${SOURCE_IMPORT_PREVIEW_PATH}`)
         xhr.setRequestHeader("Authorization", `Bearer ${token}`)
-        xhr.setRequestHeader("Content-Type", XLSX_MIME)
+        xhr.setRequestHeader("Content-Type", typeof File !== "undefined" && file instanceof File && file.name.toLowerCase().endsWith(".csv") ? "text/csv" : XLSX_MIME)
         xhr.send(file)
       } catch {
         finish(() =>
