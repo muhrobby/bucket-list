@@ -20,8 +20,9 @@ export type ArticleShellProps = {
   children: ReactNode
   onShowList?: () => void
   onLogout?: () => void
-  activePage?: "articles" | "monitoring"
+  activePage?: "articles" | "monitoring" | "source-import"
   onShowMonitoring?: () => void
+  onShowSourceImport?: () => void
 }
 
 export function ArticleShell({
@@ -30,13 +31,20 @@ export function ArticleShell({
   onLogout,
   activePage = "articles",
   onShowMonitoring,
+  onShowSourceImport,
 }: ArticleShellProps) {
   const { user } = useAuth()
 
   return (
     <TooltipProvider>
       <SidebarProvider>
-        <AppSidebar onShowList={onShowList} onLogout={onLogout} activePage={activePage} onShowMonitoring={onShowMonitoring} />
+        <AppSidebar
+          onShowList={onShowList}
+          onLogout={onLogout}
+          activePage={activePage}
+          onShowMonitoring={onShowMonitoring}
+          onShowSourceImport={onShowSourceImport}
+        />
         <SidebarInset className="min-w-0">
           <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
             <SidebarTrigger className="shrink-0 rounded-full" />
@@ -56,7 +64,11 @@ export function ArticleShell({
                 ) : null}
                 <BreadcrumbItem className="min-w-0">
                   <BreadcrumbPage className="truncate font-medium">
-                    {activePage === "monitoring" ? "Monitoring Batch" : "Bucket Artikel"}
+                    {activePage === "monitoring"
+                      ? "Monitoring Batch"
+                      : activePage === "source-import"
+                        ? "Upload Data Sumber"
+                        : "Bucket Artikel"}
                   </BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>

@@ -38,6 +38,33 @@ export type ProgressiveFeedbackFileResponse = {
   legacyExportId: string | null
 }
 
+/**
+ * Minimal XMLHttpRequest surface used by the source-import upload so progress can
+ * be read from `xhr.upload` events. Tests inject a fake factory via `xhrImpl`.
+ */
+export type SourceUploadRequest = {
+  status: number
+  responseText: string
+  upload: {
+    addEventListener(
+      type: "progress",
+      listener: (event: {
+        lengthComputable: boolean
+        loaded: number
+        total: number
+      }) => void
+    ): void
+  }
+  addEventListener(type: "load" | "error" | "abort", listener: () => void): void
+  open(method: string, url: string): void
+  setRequestHeader(name: string, value: string): void
+  getResponseHeader(name: string): string | null
+  send(body: Blob): void
+  abort(): void
+}
+
+export type SourceUploadRequestFactory = new () => SourceUploadRequest
+
 export type SessionClient = {
   login(nik: string, password: string): Promise<Identity>
   restore(): Promise<Identity | null>
@@ -57,6 +84,13 @@ export type SessionClient = {
     body?: unknown | Blob,
     signal?: AbortSignal
   ): Promise<ProgressiveFeedbackFileResponse>
+  sourceImportPreview(
+    file: Blob,
+    onUploadPercent: (percent: number) => void,
+    signal?: AbortSignal
+  ): Promise<unknown>
+  sourceImportConfirm(previewId: string, signal?: AbortSignal): Promise<unknown>
+  sourceImportStatus(previewId: string, signal?: AbortSignal): Promise<unknown>
 }
 
 export class SessionError extends Error {
@@ -82,6 +116,7 @@ const TOKEN_STORAGE_KEY = "bucket-list:v1:token"
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const DEFAULT_TIMEOUT_MS = 15_000
 const FEEDBACK_FILE_TIMEOUT_MS = 60_000
+const SOURCE_UPLOAD_TIMEOUT_MS = 120_000
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 const ZIP_MIME = "application/zip"
@@ -103,6 +138,8 @@ const PROGRESSIVE_STATUS_PATH =
   /^\/feedback-exports\/progressive\/operations\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/status$/i
 const PROGRESSIVE_CORRECTION_PATH =
   /^\/feedback-exports\/progressive\/corrections\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+const SOURCE_IMPORT_PREVIEW_PATH = "/source-import/preview"
+const SOURCE_IMPORT_CONFIRM_PATH = "/source-import/confirm"
 
 type ProgressiveRouteKind =
   | "export"
@@ -369,6 +406,30 @@ function parseRetryAfter(headers: Headers): number | null {
   return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null
 }
 
+function parseRetryAfterValue(value: string | null): number | null {
+  if (!value || !/^[0-9]+$/.test(value.trim())) return null
+  const seconds = Number(value.trim())
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null
+}
+
+function sourceErrorFromXhr(xhr: SourceUploadRequest): SessionError {
+  const retryAfterSeconds = parseRetryAfterValue(xhr.getResponseHeader("Retry-After"))
+  let code = xhr.status >= 500 ? "SERVICE_UNAVAILABLE" : "REQUEST_FAILED"
+  let message = fallbackMessageForStatus(xhr.status)
+
+  try {
+    const payload = JSON.parse(xhr.responseText) as {
+      error?: { code?: unknown; message?: unknown }
+    }
+    if (isNonEmptyString(payload?.error?.code)) code = payload.error.code
+    if (isNonEmptyString(payload?.error?.message)) message = payload.error.message
+  } catch {
+    // Gunakan pesan sanitasi bawaan jika body bukan JSON valid.
+  }
+
+  return new SessionError(code, xhr.status, message, retryAfterSeconds)
+}
+
 function fallbackMessageForStatus(status: number): string {
   if (status === 400) return "Permintaan tidak valid."
   if (status === 401) return "NIK atau password tidak valid."
@@ -407,16 +468,22 @@ export function createSessionClient(options: {
   baseUrl: string
   storage: StoragePort | null
   fetchImpl?: typeof fetch
+  xhrImpl?: SourceUploadRequestFactory
   now?: () => number
   timeoutMs?: number
   feedbackFileTimeoutMs?: number
+  uploadTimeoutMs?: number
 }): SessionClient {
   const baseUrl = normalizeBaseUrl(options.baseUrl)
   const storage = options.storage
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
+  const xhrImpl =
+    options.xhrImpl ??
+    (globalThis.XMLHttpRequest as unknown as SourceUploadRequestFactory)
   const now = options.now ?? Date.now
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const fileTimeoutMs = options.feedbackFileTimeoutMs ?? FEEDBACK_FILE_TIMEOUT_MS
+  const uploadTimeoutMs = options.uploadTimeoutMs ?? SOURCE_UPLOAD_TIMEOUT_MS
 
   let memoryToken: string | null = null
   let generation = 0
@@ -1269,6 +1336,186 @@ export function createSessionClient(options: {
     }
   }
 
+  async function sourceImportPreview(
+    file: Blob,
+    onUploadPercent: (percent: number) => void,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    if (!(file instanceof Blob) || file.size <= 0 || typeof onUploadPercent !== "function") {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    const token = readToken()
+    if (!token) {
+      throw new SessionError("SESSION_INVALID", 401, "Sesi tidak valid.")
+    }
+    if (signal?.aborted) throw createAbortError()
+
+    const myGeneration = generation
+    const isCancelled = () => Boolean(signal?.aborted) || myGeneration !== generation
+
+    return new Promise<unknown>((resolve, reject) => {
+      let settled = false
+      const xhr = new xhrImpl()
+      const finish = (callback: () => void) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        signal?.removeEventListener("abort", onAbort)
+        callback()
+      }
+      const onAbort = () => {
+        xhr.abort()
+        finish(() => reject(createAbortError()))
+      }
+      const timer = setTimeout(() => {
+        // Settle TIMEOUT first: xhr.abort() synchronously fires the abort listener,
+        // which would otherwise win the race and surface a bare AbortError.
+        finish(() =>
+          reject(
+            new SessionError(
+              "TIMEOUT",
+              0,
+              "Permintaan preview melewati batas waktu. Periksa hasil sebelum mencoba lagi."
+            )
+          )
+        )
+        xhr.abort()
+      }, uploadTimeoutMs)
+
+      xhr.upload.addEventListener("progress", (event) => {
+        if (settled || isCancelled()) return
+        if (!event.lengthComputable) return
+        if (!Number.isFinite(event.total) || event.total <= 0) return
+        const percent = Math.round((event.loaded / event.total) * 100)
+        onUploadPercent(Math.min(100, Math.max(0, percent)))
+      })
+
+      xhr.addEventListener("load", () => {
+        finish(() => {
+          if (isCancelled()) {
+            reject(createAbortError())
+            return
+          }
+          if (xhr.status === 401 || xhr.status === 403) {
+            clear()
+            reject(
+              new SessionError(
+                "SESSION_INVALID",
+                xhr.status,
+                "Sesi tidak valid atau akses ditolak."
+              )
+            )
+            return
+          }
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(sourceErrorFromXhr(xhr))
+            return
+          }
+          const contentType = xhr.getResponseHeader("Content-Type") ?? ""
+          if (!contentType.includes("application/json")) {
+            reject(
+              new SessionError(
+                "INVALID_RESPONSE",
+                502,
+                "Respons preview sumber tidak valid."
+              )
+            )
+            return
+          }
+          try {
+            resolve(JSON.parse(xhr.responseText) as unknown)
+          } catch {
+            reject(
+              new SessionError(
+                "INVALID_RESPONSE",
+                502,
+                "Respons preview sumber tidak valid."
+              )
+            )
+          }
+        })
+      })
+
+      xhr.addEventListener("error", () => {
+        finish(() => {
+          if (isCancelled()) {
+            reject(createAbortError())
+            return
+          }
+          reject(
+            new SessionError(
+              "NETWORK_ERROR",
+              0,
+              "Tidak dapat terhubung ke layanan. Periksa koneksi lalu coba lagi."
+            )
+          )
+        })
+      })
+
+      xhr.addEventListener("abort", () => {
+        finish(() => reject(createAbortError()))
+      })
+
+      signal?.addEventListener("abort", onAbort, { once: true })
+
+      try {
+        xhr.open("POST", `${baseUrl}${SOURCE_IMPORT_PREVIEW_PATH}`)
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`)
+        xhr.setRequestHeader("Content-Type", XLSX_MIME)
+        xhr.send(file)
+      } catch {
+        finish(() =>
+          reject(
+            new SessionError(
+              "NETWORK_ERROR",
+              0,
+              "Tidak dapat terhubung ke layanan. Periksa koneksi lalu coba lagi."
+            )
+          )
+        )
+      }
+    })
+  }
+
+  async function sourceImportConfirm(
+    previewId: string,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    if (!UUID_PATTERN.test(previewId)) {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    return authorizedRequest(
+      SOURCE_IMPORT_CONFIRM_PATH,
+      { method: "POST", body: JSON.stringify({ previewId: previewId.toLowerCase() }) },
+      {
+        timeout:
+          "Hasil simpan data sumber belum terkonfirmasi karena koneksi melewati batas waktu. Periksa status operasi sebelum mencoba lagi.",
+        network:
+          "Hasil simpan data sumber belum terkonfirmasi karena gangguan jaringan. Periksa status operasi sebelum mencoba lagi.",
+        invalidJson: "Respons simpan data sumber tidak valid.",
+      },
+      signal
+    )
+  }
+
+  async function sourceImportStatus(
+    previewId: string,
+    signal?: AbortSignal
+  ): Promise<unknown> {
+    if (!UUID_PATTERN.test(previewId)) {
+      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    return authorizedRequest(
+      `/source-import/operations/${previewId.toLowerCase()}/status`,
+      { method: "GET" },
+      {
+        timeout: "Pemeriksaan status operasi melewati batas waktu.",
+        invalidJson: "Respons status operasi tidak valid.",
+      },
+      signal
+    )
+  }
+
   return {
     login,
     restore,
@@ -1279,5 +1526,8 @@ export function createSessionClient(options: {
     feedbackFile,
     feedbackFileStatus,
     progressiveFeedbackFile,
+    sourceImportPreview,
+    sourceImportConfirm,
+    sourceImportStatus,
   }
 }
