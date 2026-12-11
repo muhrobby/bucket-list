@@ -16,6 +16,7 @@ export function createSourceSheetPort({ sheets, spreadsheetId, sheetName, timeou
   if (typeof values?.get !== 'function' || typeof values?.append !== 'function'
     || typeof spreadsheetId !== 'string' || !spreadsheetId || typeof sheetName !== 'string' || !sheetName) throw fault('SERVICE_UNAVAILABLE')
   const range = `'${sheetName.replaceAll("'", "''")}'!A:T`
+  const appendRange = `'${sheetName.replaceAll("'", "''")}'!A:A`
   return {
     readRows: async () => {
       try {
@@ -24,7 +25,7 @@ export function createSourceSheetPort({ sheets, spreadsheetId, sheetName, timeou
       } catch { throw fault('SERVICE_UNAVAILABLE') }
     },
     appendRows: entries => values.append({
-      spreadsheetId, range, valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS',
+      spreadsheetId, range: appendRange, valueInputOption: 'RAW', insertDataOption: 'INSERT_ROWS',
       requestBody: { values: entries },
     }, { timeout: timeoutMs, retry: false }),
   }
@@ -72,7 +73,7 @@ function historical(rows) {
   for (let index = 1; index < rows.length; index++) {
     const row = rows[index]
     if (!Array.isArray(row) || row.length > 20 || row.some(value => typeof value !== 'string')) throw fault('SERVICE_UNAVAILABLE')
-    if (row.every(value => !value)) continue
+    if (row.every(value => !value) || !row[0]?.trim()) throw fault('SERVICE_UNAVAILABLE')
     const cells = Array.from({ length: 20 }, (_, cell) => row[cell] ?? '')
     const key = cells[18]
     if (existing.has(key)) throw fault('SERVICE_UNAVAILABLE')

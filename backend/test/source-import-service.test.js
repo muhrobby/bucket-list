@@ -1,7 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createSourceImportService } from '../src/source-import-service.js'
+import { createSourceImportService, createSourceSheetPort, DATA_HEADERS } from '../src/source-import-service.js'
 import { classify } from '../src/source-import.js'
+
+test('sheet append anchors table detection to column A, independent of empty BU', async () => {
+  let request
+  const port = createSourceSheetPort({
+    sheets: { spreadsheets: { values: { get: async () => ({ data: { values: [] } }), append: async (...args) => { request = args } } } },
+    spreadsheetId: 'sheet-id', sheetName: "Data's", timeoutMs: 1000,
+  })
+  const entries = [['id', ...Array(19).fill('')]]
+  await port.appendRows(entries)
+  assert.equal(request[0].range, "'Data''s'!A:A")
+  assert.deepEqual(request[0].requestBody.values, entries)
+  assert.equal(request[0].insertDataOption, 'INSERT_ROWS')
+  assert.equal(request[1].retry, false)
+})
+
+test('preview rejects gaps and historical rows without ID before append', async () => {
+  for (const row of [[], ['', '04/01/2026 10:30:00']]) {
+    let writes = 0
+    const service = createSourceImportService({
+      readWorkbook: async () => [], readRows: async () => [DATA_HEADERS, row],
+      appendRows: async () => { writes++ },
+      store: {}, writers: { acquire: async () => true, release: async () => {} },
+      invalidateBucketCache: async () => {},
+    })
+    await assert.rejects(service.preview({ id: 'admin', name: 'Admin', sessionId: 'session' }, Buffer.from('x')), { code: 'SERVICE_UNAVAILABLE' })
+    assert.equal(writes, 0)
+  }
+})
 
 test('preview and confirm preserve historical rows and append only fresh occurrence', async () => {
   const headers = ['ID', 'Incomplete Date', 'Invoice Date', 'BU', 'Channel', 'Store Code', 'Store Name', 'Invoice No', 'SKU', 'SKU Name', 'Reason', 'Total Unrealized Sales', 'QTY Incomplete', 'Status', 'Created at', 'Upload By', 'Key Unique', 'Batch', 'Key D', 'Status Download']
