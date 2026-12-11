@@ -15,6 +15,8 @@ import { createFeedbackService } from './feedback.js'
 import { createMasterLoader } from './master.js'
 import { createMonitoringService } from './monitoring.js'
 import { createRedisClient, createRedisServices } from './redis.js'
+import { createSourceImportService, createSourceSheetPort } from './source-import-service.js'
+import { createSourceImportStore } from './source-import-store.js'
 
 const SHUTDOWN_TIMEOUT_MS = 10_000
 const MASTER_CACHE_TTL_SECONDS = 60
@@ -135,6 +137,20 @@ async function start() {
     nikMaxLength: config.nikMaxLength,
     passwordMaxLength: config.passwordMaxLength,
   })
+  const sourceSheetPort = createSourceSheetPort({
+    sheets: bucketSheets,
+    spreadsheetId: config.bucketSpreadsheetId,
+    sheetName: config.bucketSheetNames.data,
+    timeoutMs: config.upstreamTimeoutMs,
+  })
+  const sourceImport = createSourceImportService({
+    readRows: sourceSheetPort.readRows,
+    appendRows: sourceSheetPort.appendRows,
+    store: createSourceImportStore({ client: redisClient, namespace: config.namespace }),
+    writers,
+    invalidateBucketCache: () => cache.delete('bucket-source'),
+    timezone: config.businessTimezone,
+  })
   const app = createApp({
     config,
     auth,
@@ -144,6 +160,7 @@ async function start() {
     feedbackImport,
     progressiveFeedbackImport,
     monitoring,
+    sourceImport,
   })
 
   const server = app.listen(config.port, config.host)
