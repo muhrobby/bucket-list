@@ -1,5 +1,9 @@
 # Project Memory
 
+## Sync manual Super Admin
+
+- 2026-12-14 — **Tidak dilanjutkan.** Pembaruan saat request setelah cache kedaluwarsa cukup untuk kebutuhan harian: Auth 60 detik, data Bucket 30 detik, TP/reason 5 menit pada `stg`. [Plan tombol sync](superpowers/plans/2026-12-14-sync-manual-super-admin.md) hanya arsip; tidak ada task implementasi aktif.
+
 ## Upload sumber Bucket List
 
 - 2026-12-11 — **Perbaikan posisi append: partial (tes otomatis lulus, staging belum diuji).** `backend/src/source-import-service.js` membatasi pencarian tabel append ke `A:A` dan menolak celah/ID kosong pada riwayat untuk menghindari deteksi akhir tabel yang salah. Backend 329/329 lulus; perlu uji Google Sheets nyata bahwa 20 kolom ditulis mulai A pada sheet terisolasi. Staging melaporkan 719 baris tertulis E:X lalu dihapus operator; satu operasi PREPARED/unconfirmed memiliki 719 reservasi, dua operasi RESERVING tidak memiliki reservasi. Jangan impor ulang atau hapus reservasi sebelum verifikasi staging dan prosedur pemulihan disetujui.
