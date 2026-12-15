@@ -7,6 +7,7 @@ import { validateFeedbackBodyShape } from './feedback.js'
 import { createFeedbackImportRouter } from './feedback-import-routes.js'
 import { IMPORT_BASE } from './feedback-import-contract.js'
 import { createRequireStore, parseBearer } from './guards.js'
+import { createSourceImportRouter, SOURCE_IMPORT_BASE } from './source-import-routes.js'
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -53,6 +54,7 @@ export function createApp({
   feedbackImport,
   progressiveFeedbackImport,
   monitoring,
+  sourceImport,
 }) {
   const app = express()
   const allowedOrigins = new Set(config.corsOrigins)
@@ -318,6 +320,14 @@ export function createApp({
   app.get('/api/v1/monitoring/summary', requireStore, monitoringHandler('summary'))
   app.get('/api/v1/monitoring/articles', requireStore, monitoringHandler('list'))
   app.get('/api/v1/monitoring/articles/:id', requireStore, monitoringHandler('detail'))
+
+  // 7g. Source import upload is admin-only; guard + role gate run before any parser.
+  app.use(
+    SOURCE_IMPORT_BASE,
+    sourceImport
+      ? createSourceImportRouter({ config, auth, limiter, sourceImport })
+      : (_req, _res, next) => next(fault('SERVICE_UNAVAILABLE')),
+  )
 
   // 8. Unknown route 404 + centralized error middleware
   app.use((_req, _res, next) => {

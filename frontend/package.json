@@ -14,7 +14,8 @@
     "test:feedback": "node --test test/feedback.test.ts",
     "preview": "vite preview",
     "test:feedback-import": "node --test test/feedback-import.test.ts",
-    "test:monitoring": "node --test test/monitoring.test.ts"
+    "test:monitoring": "node --test test/monitoring.test.ts",
+    "test:source-import": "node --test test/source-import.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

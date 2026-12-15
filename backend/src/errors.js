@@ -18,6 +18,7 @@ const definitions = {
   NO_STORE_ARTICLES: [409, 'Belum ada artikel untuk diunduh.'],
   EXPORT_EXPIRED: [410, 'File export sudah kedaluwarsa. Export ulang artikel.'],
   PREVIEW_EXPIRED: [409, 'Preview sudah kedaluwarsa. Validasi ulang file.'],
+  PREVIEW_CHANGED: [409, 'Jumlah kejadian baru berubah. Preview ulang file.'],
   IMPORT_PREVIEW_STALE: [409, 'Data sumber atau pilihan master berubah. Validasi ulang file yang sama.'],
   LEGACY_TEMPLATE: [409, 'Template versi lama terdeteksi. Gunakan alur unggah template lama.'],
   RATE_LIMITED: [429, 'Terlalu banyak permintaan. Coba lagi nanti.'],

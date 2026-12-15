@@ -40,6 +40,9 @@ import type { FeedbackOptionsResponse } from "@/feedback/api"
 import { FeedbackPanel } from "@/feedback/feedback-panel"
 
 const MonitoringPanel = lazy(() => import("@/monitoring/monitoring-panel"))
+const SourceImportPanel = lazy(
+  () => import("@/source-import/source-import-panel")
+)
 
 const INITIAL_FILTERS: Filters = {
   q: "",
@@ -69,15 +72,22 @@ function formatFetchedAt(fetchedAt: string, timeZone: string): string {
   }
 }
 
-type PendingNavigationAction = "list" | "monitoring" | "refresh" | "logout"
+type PendingNavigationAction =
+  | "list"
+  | "monitoring"
+  | "source-import"
+  | "refresh"
+  | "logout"
 
 export function ArticlesPage() {
   const { get, logout, user } = useAuth()
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showMonitoring, setShowMonitoring] = useState(false)
+  const [showSourceImport, setShowSourceImport] = useState(false)
   const canMonitor = user?.roleId === "1" || user?.roleId === "2"
   const monitoringVisible = showMonitoring && canMonitor
+  const sourceImportVisible = showSourceImport && canMonitor
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [requestState, setRequestState] = useState<RequestState>({
     key: "",
@@ -216,6 +226,7 @@ export function ArticlesPage() {
 
   const executeShowList = useCallback(() => {
     setShowMonitoring(false)
+    setShowSourceImport(false)
     setIsFeedbackDirty(false)
     setIsFeedbackPending(false)
     setFocusFeedbackResult(false)
@@ -249,6 +260,11 @@ export function ArticlesPage() {
     setShowMonitoring(true)
   }, [executeShowList])
 
+  const executeShowSourceImport = useCallback(() => {
+    executeShowList()
+    setShowSourceImport(true)
+  }, [executeShowList])
+
   const handleRequestShowMonitoring = useCallback(() => {
     if (!canMonitor || showMonitoring || offlineImportBusy) return
     if (shouldGuardNavigation) {
@@ -257,6 +273,21 @@ export function ArticlesPage() {
     }
     executeShowMonitoring()
   }, [canMonitor, showMonitoring, offlineImportBusy, shouldGuardNavigation, executeShowMonitoring])
+
+  const handleRequestShowSourceImport = useCallback(() => {
+    if (!canMonitor || showSourceImport || offlineImportBusy) return
+    if (shouldGuardNavigation) {
+      setPendingNavigation("source-import")
+      return
+    }
+    executeShowSourceImport()
+  }, [
+    canMonitor,
+    showSourceImport,
+    offlineImportBusy,
+    shouldGuardNavigation,
+    executeShowSourceImport,
+  ])
 
   const handleRequestShowList = useCallback(() => {
     if (shouldGuardNavigation) {
@@ -294,8 +325,17 @@ export function ArticlesPage() {
       executeLogout()
     } else if (action === "monitoring") {
       executeShowMonitoring()
+    } else if (action === "source-import") {
+      executeShowSourceImport()
     }
-  }, [executeLogout, executeRefresh, executeShowList, executeShowMonitoring, pendingNavigation])
+  }, [
+    executeLogout,
+    executeRefresh,
+    executeShowList,
+    executeShowMonitoring,
+    executeShowSourceImport,
+    pendingNavigation,
+  ])
 
   const handleSelectArticle = useCallback((id: string) => {
     setLastSelectedId(id)
@@ -413,8 +453,17 @@ export function ArticlesPage() {
     <ArticleShell
       onShowList={handleRequestShowList}
       onLogout={handleRequestLogout}
-      activePage={monitoringVisible ? "monitoring" : "articles"}
+      activePage={
+        monitoringVisible
+          ? "monitoring"
+          : sourceImportVisible
+            ? "source-import"
+            : "articles"
+      }
       onShowMonitoring={canMonitor && !offlineImportBusy ? handleRequestShowMonitoring : undefined}
+      onShowSourceImport={
+        canMonitor && !offlineImportBusy ? handleRequestShowSourceImport : undefined
+      }
     >
       {monitoringVisible ? (
         <Suspense
@@ -436,7 +485,27 @@ export function ArticlesPage() {
           <MonitoringPanel />
         </Suspense>
       ) : null}
-      <div hidden={monitoringVisible}>
+      {sourceImportVisible ? (
+        <Suspense
+          fallback={
+            <Card>
+              <CardContent
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-center gap-3 py-12"
+              >
+                <Spinner />
+                <span className="text-sm text-muted-foreground">
+                  Memuat Upload Data Sumber...
+                </span>
+              </CardContent>
+            </Card>
+          }
+        >
+          <SourceImportPanel />
+        </Suspense>
+      ) : null}
+      <div hidden={monitoringVisible || sourceImportVisible}>
       <h2
         ref={pageHeadingRef}
         tabIndex={-1}

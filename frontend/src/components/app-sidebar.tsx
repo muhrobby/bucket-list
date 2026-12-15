@@ -1,5 +1,12 @@
 import * as React from "react"
-import { ActivityIcon, LogOutIcon, PackageIcon, StoreIcon, UserIcon } from "lucide-react"
+import {
+  ActivityIcon,
+  LogOutIcon,
+  PackageIcon,
+  StoreIcon,
+  UploadIcon,
+  UserIcon,
+} from "lucide-react"
 import { useAuth } from "@/auth/auth-provider"
 import {
   Sidebar,
@@ -19,8 +26,9 @@ import {
 
 export type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   onShowList?: () => void
-  activePage?: "articles" | "monitoring"
+  activePage?: "articles" | "monitoring" | "source-import"
   onShowMonitoring?: () => void
+  onShowSourceImport?: () => void
   onLogout?: () => void
 }
 
@@ -28,6 +36,7 @@ export function AppSidebar({
   onShowList,
   activePage = "articles",
   onShowMonitoring,
+  onShowSourceImport,
   onLogout,
   ...props
 }: AppSidebarProps) {
@@ -56,6 +65,13 @@ export function AppSidebar({
     onShowMonitoring?.()
     if (isMobile) setOpenMobile(false)
   }
+
+  function handleShowSourceImport() {
+    onShowSourceImport?.()
+    if (isMobile) setOpenMobile(false)
+  }
+
+  const canManageSource = user?.roleId === "1" || user?.roleId === "2"
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -113,6 +129,23 @@ export function AppSidebar({
                   >
                     <ActivityIcon aria-hidden="true" />
                     <span>Monitoring Batch</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ) : null}
+              {onShowSourceImport && canManageSource ? (
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    type="button"
+                    isActive={activePage === "source-import"}
+                    aria-current={
+                      activePage === "source-import" ? "page" : undefined
+                    }
+                    tooltip="Upload Data Sumber"
+                    className="rounded-full"
+                    onClick={handleShowSourceImport}
+                  >
+                    <UploadIcon aria-hidden="true" />
+                    <span>Upload Data Sumber</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ) : null}

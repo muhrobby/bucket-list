@@ -47,6 +47,13 @@ export type AuthContextValue = {
     body?: unknown | Blob,
     signal?: AbortSignal
   ) => Promise<ProgressiveFeedbackFileResponse>
+  sourceImportPreview: (
+    file: Blob,
+    onUploadPercent: (percent: number) => void,
+    signal?: AbortSignal
+  ) => Promise<unknown>
+  sourceImportConfirm: (previewId: string, signal?: AbortSignal) => Promise<unknown>
+  sourceImportStatus: (previewId: string, signal?: AbortSignal) => Promise<unknown>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -353,6 +360,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [requireClient, handleAuthFailure]
   )
 
+  const sourceImportPreview = useCallback(
+    async (
+      file: Blob,
+      onUploadPercent: (percent: number) => void,
+      signal?: AbortSignal
+    ): Promise<unknown> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.sourceImportPreview(file, onUploadPercent, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
+  )
+
+  const sourceImportConfirm = useCallback(
+    async (previewId: string, signal?: AbortSignal): Promise<unknown> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.sourceImportConfirm(previewId, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
+  )
+
+  const sourceImportStatus = useCallback(
+    async (previewId: string, signal?: AbortSignal): Promise<unknown> => {
+      const activeClient = requireClient()
+      const opId = opRef.current
+      try {
+        return await activeClient.sourceImportStatus(previewId, signal)
+      } catch (err) {
+        handleAuthFailure(err, opId)
+        throw err
+      }
+    },
+    [requireClient, handleAuthFailure]
+  )
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -367,6 +420,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       feedbackFile,
       feedbackFileStatus,
       progressiveFeedbackFile,
+      sourceImportPreview,
+      sourceImportConfirm,
+      sourceImportStatus,
     }),
     [
       status,
@@ -381,6 +437,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       feedbackFile,
       feedbackFileStatus,
       progressiveFeedbackFile,
+      sourceImportPreview,
+      sourceImportConfirm,
+      sourceImportStatus,
     ]
   )
 
