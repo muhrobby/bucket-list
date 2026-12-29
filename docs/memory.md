@@ -8,6 +8,7 @@
 - Keputusan kunci: Single binary Go 1.27.5 + Fiber v3.8 + Redis 8.6 (`bucket-list:`), REST `/api/v1` + `/healthz`/`/readyz` + opt-in `/docs`, hybrid password (`bcrypt` + `$hmac-sha256$` di Redis) + JWT HS256 (`jti`/`pv`) live revalidation, hybrid cache (Master Auth periodic sync + Bucket/Options TTL `singleflight`), Gated Atomic Sheets Writer + Audit Journal, Offline Feedback Excel **Progressive v2 saja** (`excelize/v2` + 5 optimasi Go), Admin Source Import **CSV-only** (`encoding/csv`), minimal frontend cleanup.
 - Progres:
   - Task 1 (`completed`): branch `feat/golang-backend-rewrite-v1.0.0` dibuat; 5 skills (`copywriting`, `golang-backend-development`, `shadcn`, `tailwind-v4-shadcn`, `vercel-react-best-practices`) terpasang lokal + global + CLI; `docs/MEMORY.md` -> `docs/memory.md`.
+  - Task 2 (`completed`): [prd.md](prd.md) diperbarui ke v2.0 (Go Fiber v3, hybrid auth, Progressive v2 only, CSV-only Source Import, SemVer `v1.0.0`); dibuat [system-design.md](system-design.md) & [security-design.md](security-design.md); file plan [2026-12-29-golang-backend-rewrite.md](superpowers/plans/2026-12-29-golang-backend-rewrite.md) di-commit. Validasi `git diff --check` & scan `TBD`/`TODO`/`FIXME` bersih (`DOCS_CLEAN`).
 
 ## Sync manual Super Admin
 

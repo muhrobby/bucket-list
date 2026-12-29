@@ -1,14 +1,14 @@
 # Product Requirements Document — Feedback Bucket List
 
-**Versi:** 1.4 — MVP Store, Monitoring Batch baca-saja, Data Table TanStack v9 & UI Store
+**Versi:** 2.0 — Backend Go Fiber v3, Progressive Offline Excel v2, CSV-Only Source Import, Monitoring Batch baca-saja & Data Table TanStack v9
 
-**Tanggal:** 2026-12-10
+**Tanggal:** 2026-12-29
 
-**Status:** Spesifikasi mencakup MVP Store, Monitoring Batch baca-saja, migrasi Data Table TanStack v9, serta perubahan UI dan cache yang telah disetujui. Automated checks tercatat lulus; UAT browser manual dan gate staging tetap belum lulus.
+**Status:** Spesifikasi diselaraskan dengan rewrite backend **Go 1.27.5 + Fiber v3.8 + Redis 8.6** (target baseline rilis SemVer `v1.0.0`). Jalur Offline Feedback Excel v1 legacy dihapus (hanya Progressive v2 yang didukung), dan Admin Source Import hanya menerima CSV UTF-8. Automated checks menjadi syarat setiap task; UAT browser manual dan gate staging dengan Google Sheets/Redis nyata tetap wajib sebelum rilis produksi.
 
 ## 1. Tujuan Produk
 
-Feedback Bucket List membantu toko menindaklanjuti artikel yang mengalami incomplete sales. MVP hanya mencakup login → daftar artikel toko → feedback bersyarat → selesai. Upload dan download tetap melalui AppSheet existing. PRD ini menjadi acuan utama; `docs/flow.md` menjabarkan flow yang harus mengikuti struktur dan aturan PRD.
+Feedback Bucket List membantu toko menindaklanjuti artikel yang mengalami incomplete sales melalui **satu binary Go Fiber v3 + Redis 8.6** yang seragam dengan standar arsitektur `retur-app`, `packing-app`, dan `komplain-web`. Alur utama toko mencakup login → daftar artikel toko → feedback bersyarat (online atau Offline Feedback Excel Progressive v2) → selesai. Monitoring Batch baca-saja dan Admin Source Import CSV-only tersedia khusus untuk role `1` dan `2`. Upload/download melalui AppSheet existing tetap kompatibel. PRD ini menjadi acuan utama bersama `docs/system-design.md` dan `docs/security-design.md`.
 
 Tujuan utama:
 
@@ -29,20 +29,24 @@ Tujuan utama:
 - Daftar bucket berdasarkan store sesi; pencarian artikel dan filter batch/status.
 - Pemilihan artikel, detail seluruh invoice/tanggal incomplete, form feedback bersyarat.
 - Submit satu feedback per kelompok, lihat hasil tersimpan secara read-only, dan label selesai pada daftar artikel.
-- Perlindungan submit duplikat, deteksi perubahan sumber, rekonsiliasi kegagalan tulis, serta pencatatan aktor/waktu mutasi yang diperlukan.
+- Perlindungan submit duplikat, deteksi perubahan sumber, rekonsiliasi kegagalan tulis, serta pencatatan aktor/waktu mutasi melalui Gated Atomic Sheets Writer + Audit Journal.
 - Pembacaan master TP Sloc dan alasan Tidak di TP dari sheet existing.
-- Rate limit berbasis Redis, kontrol keamanan backend/frontend berbasis OWASP, deployment frontend Cloudflare dan embed Google Sites.
+- Offline Feedback Excel **Progressive v2 saja** (export `.xlsx`/`.zip` multi-part, validate dengan koreksi `422`, confirm batch atomik, status read-only, dan download correction). Jalur Offline Feedback Excel v1 legacy dihapus.
+- Admin Source Import **CSV UTF-8 saja** khusus role `1` dan `2` (preview dengan redaksi `Total Unrealized Sales`, reservasi `Key D`, append 20 kolom terjangkar ke `A:A`, dan status 4 fase).
+- Rate limit berbasis Redis (fail-closed), kontrol keamanan backend/frontend berbasis OWASP, probe `/healthz` & `/readyz`, dokumentasi OpenAPI 3.1.0 & Swagger UI opt-in (`ENABLE_SWAGGER=true`), deployment frontend Cloudflare Pages + embed Google Sites.
 - Monitoring Batch baca-saja untuk role `1` dan `2`: progres batch lintas toko, pencarian/pagination lokal ringkasan, daftar artikel berpaginasi/filter/search server-side, serta detail kejadian dan feedback.
 - Tabel daftar artikel, detail kejadian, monitoring, dan preview import memakai DataTable shadcn lokal berbasis TanStack Table `9.3.1`; header Monitoring Batch sortable.
 
 ### Ditunda ke fitur berikutnya
 
 - Edit feedback dan halaman Feedback Saya terpisah.
-- Dashboard Store/Admin umum, akses operasional Admin, report dan ekspor aplikasi baru. Monitoring Batch baca-saja tersedia sebagai ruang lingkup tersendiri; import Excel offline tercatat terpisah dan bukan pengganti upload AppSheet.
-- Rincian prioritas dan prasyarat terdapat pada Bagian 15. Fitur tersebut tidak menjadi syarat kelulusan MVP.
+- Dashboard Store/Admin umum, report, dan ekspor laporan analitik baru.
+- Rincian prioritas dan prasyarat terdapat pada Bagian 15. Fitur tersebut tidak menjadi syarat kelulusan baseline `v1.0.0`.
 
 ### Tidak termasuk
 
+- Jalur Offline Feedback Excel v1 legacy (`/api/v1/feedback-exports` non-progressive, `409 LEGACY_TEMPLATE`).
+- Dukungan upload XLSX pada Admin Source Import (hanya CSV UTF-8).
 - Mengubah header, mengganti nama sheet, atau memigrasikan data AppSheet secara otomatis.
 - CRUD akun, role, dan store; registrasi, reset password, MFA, atau SSO.
 - Eksekusi TP ke sistem ERP, verifikasi receipt otomatis, atau sinkronisasi stok ERP.
@@ -53,28 +57,29 @@ Tujuan utama:
 
 | Role produk | Akses |
 |---|---|
-| Store | Lihat artikel dan hasil feedback store sesi sendiri; submit feedback kelompok yang belum selesai |
+| Store | Lihat artikel dan hasil feedback store sesi sendiri; submit feedback kelompok yang belum selesai (online maupun Offline Feedback Excel Progressive v2) |
 | Monitoring Batch (role `1`/`2`) | Baca progres batch, daftar artikel, kejadian, dan feedback lintas toko; tidak ada mutasi atau ekspor |
-| Admin | Pengelolaan upload/download tetap melalui AppSheet; halaman/API Admin operasional selain Monitoring Batch ditunda |
+| Admin Source Import (role `1`/`2`) | Upload CSV UTF-8 sumber `Bucket List Data`, preview (tanpa `Total Unrealized Sales`), confirm atomik terjangkar `A:A`, dan cek status 4 fase |
 | Belum login / role tidak dipetakan | Tidak mendapat data operasional |
 
-### Konsep auth yang dipertahankan
+### Konsep auth yang dipertahankan & ditingkatkan (Go Fiber v3)
 
-- Master bersama: `user`, `role`, dan `store`; tidak menggandakan akun.
+- Master bersama: `user`, `role`, dan `store` di spreadsheet Auth terpisah (`AUTH_SPREADSHEET_ID`); tidak menggandakan akun.
 - NIK/username dari `user.user`, identitas akun dari `user.id`, nama dari `user.Nama`, role dari `user.role_id`, store dari `user.store`.
 - Backend memeriksa kredensial; password tidak di-trim, tidak dikirim kembali, dan tidak dicatat di log.
-- Jika NIK duplikat, hanya tepat satu akun yang cocok dengan password boleh login; hasil ambigu ditolak.
-- Token acak opaque melalui Bearer, sesi Redis dengan expiry absolut, pemulihan sesi saat reload, pencabutan saat logout.
-- Namespace sesi/cache aplikasi terpisah dari portal. Berbagi akun tidak berarti berbagi sesi atau menerima token portal otomatis.
-- Frontend mengikuti pola sessionStorage dengan fallback memory existing; bukan localStorage atau token dalam URL.
-- Backend memvalidasi akun, role, dan store terkini; sesi tidak boleh mempertahankan akses lama setelah master berubah.
-- Rate limit login, pesan kredensial salah seragam, HTTPS, CORS terbatas, serta kegagalan master/Redis ditangani fail-closed.
+- **Hybrid Password Cache:** Background periodic syncer (`internal/sync`) membaca master auth dengan distributed lease lock (`90s`) dan meng-hash seluruh password plain-text existing menjadi `$hmac-sha256$<hex>` (domain-separated per-user salted `lower(trim(user)) + "\x00" + password` memakai `AUTH_HMAC_KEY` atau derivasi `JWT_SECRET`); hash `bcrypt` (`$2a$`, `$2b$`, `$2y$`) dipertahankan apa adanya. **Tidak ada password plain-text yang disimpan di Redis.**
+- Jika NIK duplikat, seluruh kandidat dievaluasi secara constant-time (plus `DummyVerifyPassword` saat tidak ketemu); hanya tepat satu akun yang cocok dengan password boleh login; hasil ambigu ditolak `401`.
+- **JWT HS256 (`jti` + `pv`):** Login `POST /api/v1/auth/login` dengan `{nik, password}` mengembalikan `{token, user, expiresAt}` (`expiresAt` epoch ms). Token memuat `jti` (UUID v4) dan `pv` (`PasswordVersion` 16-hex). Logout (`POST /api/v1/auth/logout`) mencabut `jti` di Redis dan mengembalikan `204`.
+- Namespace Redis aplikasi (`REDIS_KEY_PREFIX`, default `bucket-list:` / `bucket-list:stg:`) terpisah dari portal. Berbagi akun tidak berarti berbagi sesi atau menerima token portal otomatis.
+- Frontend mengikuti pola `sessionStorage` dengan fallback memory existing; bukan `localStorage` atau token dalam URL.
+- **Live Session Revalidation:** Setiap request terautentikasi memvalidasi signature/expiry JWT, cek revokasi `jti`, serta mencocokkan akun, `role_id`, `store`, dan `pv` terkini di `master:auth` Redis; perubahan password/role/store atau penghapusan akun langsung menginvalidasi sesi (`401`/`403`).
+- Rate limit login 3-tier (IP, NIK+IP, NIK), pesan kredensial salah seragam, HTTPS, CORS exact-origin, serta kegagalan master/Redis ditangani fail-closed (`503 SERVICE_UNAVAILABLE`).
 
 Aturan akses aplikasi baru ditentukan sendiri; pembatasan login portal bukan persyaratan aplikasi ini. Keputusan pemilik: MVP tidak memakai allowlist `STORE_ROLE_IDS`; setiap akun dengan referensi `user.role_id` (merujuk `role.id`) dan `user.store` (merujuk `store.site`) yang valid dapat login, dan validasi referensi dilakukan per-user saat login/autentikasi (bukan menggagalkan seluruh master karena baris non-store). Endpoint Monitoring Batch secara eksplisit mengizinkan hanya role `1` dan `2` pada setiap request; akses lintas toko hanya baca. Endpoint monitoring tidak mengubah hak Store, submit feedback, atau kebijakan Admin operasional. Portal existing tidak diubah. Durasi expiry absolut sesi dan batas panjang NIK/password dikonfigurasi operator melalui environment backend; reload tidak memperpanjang expiry sesi.
 
 Store wajib memiliki referensi store master yang valid. Store tidak dapat memilih store lain melalui body, URL, atau filter. `Pic` menyimpan NIK dari sesi; metadata aktor menggunakan identitas stabil `user.id`. Hasil feedback hanya dapat dibaca dalam store sesi. Tidak tersedia endpoint edit pada MVP; kebijakan pembuat akun versus seluruh PIC satu toko diputuskan saat fitur edit direncanakan.
 
-**Risiko keamanan sumber akun:** master existing menggunakan password plaintext. Kompatibilitas ini tidak berarti penyimpanan tersebut aman. Batasi akses spreadsheet dan service account; jangan menyalin kredensial ke data bucket, log, ekspor, atau frontend. Migrasi keamanan sumber bersama membutuhkan keputusan terpisah.
+- **Risiko keamanan sumber akun:** master existing mungkin masih memiliki baris password plain-text. Kompatibilitas ini tidak berarti penyimpanan tersebut aman; backend selalu meng-hash plain-text menjadi `$hmac-sha256$` sebelum ditulis ke Redis dan menolak plain-text mentah saat verifikasi. Batasi akses spreadsheet dan service account; jangan menyalin kredensial ke data bucket, log, ekspor, atau frontend. Migrasi keamanan sumber bersama membutuhkan keputusan terpisah.
 
 ## 4. Sumber Data dan Kompatibilitas AppSheet
 
@@ -334,7 +339,7 @@ Label UI utama: **Belum Feedback** dan **Selesai**. Istilah internal `PENDING`/`
 |---|---|
 | FR-01 | Login/logout/pemulihan sesi menggunakan master bersama dan sesi aplikasi terisolasi |
 | FR-02 | Otorisasi store pada setiap request operasional Store; tidak tersedia mutasi lintas toko atau endpoint Admin operasional selain Monitoring Batch baca-saja |
-| FR-03–06 | Upload sumber `Bucket List Data`, preview/validasi import sumber, dan ringkasan hasil ditunda; upload sumber tetap melalui AppSheet. Offline Feedback Excel untuk feedback existing merupakan alur berbeda dan dicakup FR-19. |
+| FR-03–06 | Admin Source Import **CSV UTF-8 saja** (role `1`/`2`): upload CSV 12 header wajib, validasi tanggal/angka/leading zero, klasifikasi duplikat `Key D`, preview dengan redaksi `Total Unrealized Sales`, reservasi `Key D`, append 20 kolom terjangkar ke `A:A`, dan status 4 fase (`queued`→`checking`→`preparing`→`writing`→`committed`/`unconfirmed`) |
 | FR-07 | Store melihat daftar artikel hanya untuk store sesi, dengan pencarian SKU/nama dan filter batch/status |
 | FR-08 | Detail artikel menunjukkan seluruh baris invoice/tanggal incomplete tanpa menghilangkan kejadian berulang |
 | FR-09 | Submit satu feedback per store–SKU–batch dengan validasi bersyarat dan keunikan `id` |
@@ -349,7 +354,7 @@ Label UI utama: **Belum Feedback** dan **Selesai**. Istilah internal `PENDING`/`
 | FR-16 | Perubahan oleh AppSheet terdeteksi melalui pembacaan/sinkronisasi ulang; UI menyediakan refresh dan waktu pembaruan terakhir |
 | FR-17 | Rate limit Redis untuk login, pembacaan, dan submit; penolakan `429` dengan `Retry-After` tanpa mutasi |
 | FR-18 | Deployment frontend Cloudflare dan embed Google Sites dengan CSP, CORS, dan penyimpanan sesi teruji; tersedia tautan buka aplikasi langsung |
-| FR-19 | Offline Feedback Excel memungkinkan ekspor artikel `PENDING` terpilih, validasi workbook/koreksi, preview, konfirmasi batch, serta pemeriksaan status read-only; tidak mengimpor atau mengubah baris sumber `Bucket List Data` |
+| FR-19 | Offline Feedback Excel **Progressive v2 saja** memungkinkan ekspor seluruh artikel toko (`.xlsx` atau `.zip` multi-part), validasi workbook streaming (`excelize/v2`) dengan ZIP security preflight & file koreksi `422`, preview, konfirmasi batch atomik (maks. 100 grup / 500 baris sumber / 1 MiB per round), pemeriksaan status read-only (`InspectMany`), dan download workbook koreksi lanjutan |
 
 Endpoint upload, edit, report dan ekspor tidak dibuat untuk Monitoring Batch atau MVP Store. Monitoring Batch adalah fitur GET baca-saja terpisah. Import feedback Excel offline yang sudah dibangun memiliki kontrak dan verifikasi sendiri; bukan upload sumber `Bucket List Data` dan tidak menggantikan AppSheet. Saat perubahan import/sumber direncanakan, usulan all-or-nothing tetap harus dibuktikan terhadap kemampuan Sheets; jangan menyamarkan sukses parsial sebagai transaksi penuh.
 
@@ -412,12 +417,12 @@ Aplikasi mandiri, bukan penyesuaian modul portal. Stack disepakati:
 
 | Bagian | Teknologi / deployment |
 |---|---|
-| `backend/` | Node.js + Express; manifest saat review menyatakan Express `^5.3.0` |
-| Redis | URL disediakan pemilik melalui secret environment backend; sesi, rate limit, cache terbatas dan koordinasi writer aplikasi |
-| `frontend/` | Vite + React + TypeScript, shadcn/ui (`@base-ui/react`, `sonner`, `@tanstack/react-table` v8, tanpa Radix/`next-themes`), tombol `rounded-full`; manifest menyatakan Vite `^8`, React `^19.3.1` |
-| Data | Google Sheets existing; master auth dan spreadsheet operasional dipetakan eksplisit |
-| Frontend produksi | Cloudflare Pages untuk SPA statis, di-embed dalam Google Sites |
-| Backend produksi | Hosting Node.js yang mendukung Express dan koneksi Redis; provider/URL masih perlu ditentukan. Deployment Express ke Workers tidak diasumsikan kompatibel tanpa verifikasi runtime/adapter |
+| `backend/` | Single monolithic binary **Go `1.27.5` + Go Fiber `v3.8.0`**, `go-redis/v9`, `golang-jwt/jwt/v5`, `google.golang.org/api`, `github.com/xuri/excelize/v2`, `archive/zip`, `encoding/csv` |
+| Redis | `redis:8.6-alpine` (AOF, `noeviction`, optional `requirepass`); URL & prefix (`bucket-list:` / `bucket-list:stg:`) via ENV backend untuk Master Auth sync, TTL cache, JWT `jti` revocation, rate limit, lock Lua, dan store Progressive/Source Import (`TxPipeline`) |
+| `frontend/` | Vite `^8` + React `^19.3.1` + TypeScript, `shadcn/ui` (`@base-ui/react`, `sonner`, `@tanstack/react-table` `9.3.1`), Tailwind CSS v4, tombol `rounded-full` |
+| Data | 2 Google Sheets terpisah via ENV (`AUTH_SPREADSHEET_ID` 3 tab + `BUCKET_SPREADSHEET_ID` 5 tab), Service Account langsung via ENV (tanpa file JSON) |
+| Frontend produksi | Cloudflare Pages untuk SPA statis (`frontend/public/_headers`), di-embed dalam Google Sites |
+| Backend produksi | Docker Compose root (`docker-compose.yml` port `18084` prod, `docker-compose.stg.yml` port `18085` stg) dengan multi-stage `alpine:3.21` non-root UID `10001` & `dokploy-network` |
 
 Dokumen ini tidak memasang Redis client atau paket keamanan; dependency aktual diverifikasi saat implementasi. URL Redis, token dan service account tidak boleh dimasukkan ke `VITE_*`, source, PRD atau bundle frontend.
 
@@ -425,16 +430,15 @@ Dokumen ini tidak memasang Redis client atau paket keamanan; dependency aktual d
 - Validasi header dilakukan sebelum penulisan; sheet master autentikasi tetap read-only.
 - Kode store/SKU/ID/invoice/receipt/dokumen disimpan sebagai teks; angka uang/qty divalidasi tanpa pembulatan diam-diam.
 - Gunakan penulisan literal untuk mencegah formula injection; file ekspor juga harus mengamankan nilai awal `=`, `+`, `-`, atau `@` tanpa merusak nilai pada sheet sumber.
-- Mutasi memakai koordinasi backend (global writer gate Redis `SET NX` + compare-and-delete Lua), pengecekan `sourceVersion` SHA-256 & sumber terkini, sheet pendamping `Bucket List Mutation Audit` (10 header), penulisan atomik `spreadsheets.batchUpdate` (`retry: false`), read-back verification, dan rekonsiliasi hasil tulis ambigu sebelum retry.
+- Mutasi memakai koordinasi backend (global writer gate Redis `SET NX` + compare-and-delete Lua), pengecekan `sourceVersion` SHA-256 & sumber terkini, sheet pendamping `SHEET_NAME_BUCKET_AUDIT` (default `Bucket List Audit`, 10 header), penulisan atomik `spreadsheets.batchUpdate` (`retry: false`), read-back verification, dan rekonsiliasi hasil tulis ambigu sebelum retry.
 - Redis lock hanya mengoordinasikan writer aplikasi sendiri, tidak mengunci AppSheet. Perlu kebijakan single-writer per kelompok atau deteksi konflik eksternal sebelum menjanjikan jaminan konsistensi.
 - Feedback dan status terkait tidak boleh sukses sebagian tanpa terdeteksi. Jika tidak dapat ditulis atomik, metadata rekonsiliasi wajib persisten dan UI menunjukkan status belum terkonfirmasi.
-- **Redis Read Cache (`cache-aside`, target respons `< 1 detik`):**
-  - Pembacaan Google Sheets di-cache di Redis dengan TTL pendek otomatis (`EX`): `master` (auth) **60 detik**, `bucket-source` (daftar/detail/read feedback) **30 detik**, dan `feedback-options` (master TP & alasan) **300 detik**.
-  - Memakai **single-flight deduplication** di backend agar request paralel saat cache miss hanya memicu satu panggilan `batchGet` ke Google Sheets.
-  - Berjalan on-demand selama 24 jam (tidak menarik Google Sheets saat tidak ada request aktif; memori Redis dibatasi TTL otomatis).
-  - **Integritas mutasi:** `POST /api/v1/articles/:id/feedback` **selalu melewati cache** (membaca langsung ke Google Sheets untuk `sourceVersion`, konflik AppSheet/PIC lain, dan master terbaru), lalu **otomatis menghapus cache `bucket-source`** segera setelah commit terkonfirmasi.
-  - Kegagalan baca/tulis cache Redis bersifat non-fatal (fallback ke sumber), sementara sesi, rate limiter, dan writer gate tetap fail-closed `503`.
-  - Cache tidak boleh membocorkan store lain atau memakai data kadaluwarsa untuk mengizinkan mutasi.
+- **Redis Hybrid Sync & Read Cache:**
+  - **Master Auth:** Background periodic syncer (`REDIS_SYNC_INTERVAL=5m < REDIS_TTL_MASTER=15m`) dengan distributed lease lock (`90s`) dan empty-snapshot guard. `/readyz` mensyaratkan Redis reachable dan Master Auth bootstrapped.
+  - **Bucket Source & Feedback Options:** On-demand Redis TTL cache (`REDIS_TTL_BUCKET=30s`, `REDIS_TTL_OPTIONS=5m`) dibungkus `golang.org/x/sync/singleflight` agar request paralel saat cache miss hanya memicu satu panggilan `batchGet` ke Google Sheets.
+  - **Integritas mutasi:** Online feedback, konfirmasi Progressive v2, dan Source Import **selalu membaca langsung dari Google Sheets** di dalam Redis lock (bypass cache), lalu **otomatis menginvalidasi cache `bucket-source`** segera setelah commit terkonfirmasi.
+  - Sesi (`jti` + live revalidation), rate limiter, dan writer gate selalu **fail-closed `503 SERVICE_UNAVAILABLE`**.
+  - Rincian arsitektur dan keamanan selengkapnya tersedia di [system-design.md](system-design.md) dan [security-design.md](security-design.md).
 - Master Tidak di TP/TP Sloc kosong atau tidak valid memblokir submit dengan error jelas, bukan fallback pilihan bebas.
 - Log tidak memuat password, token, service account key, atau payload operasional lengkap. Audit memuat identitas aktor dan perubahan yang diperlukan dengan akses terbatas.
 - Endpoint detail tidak boleh membocorkan keberadaan data toko lain; filter frontend bukan kontrol keamanan.
@@ -446,7 +450,7 @@ Dokumen ini tidak memasang Redis client atau paket keamanan; dependency aktual d
 - Request terautentikasi: batas pembacaan per akun dan batas submit lebih ketat per akun/kelompok, disertai perlindungan IP agregat. Submit identik tetap memakai aturan idempotensi, bukan bergantung limiter.
 - Nilai ambang/window ditetapkan sebelum rilis melalui konfigurasi dan uji beban toko berbagi NAT; angka belum dianggap keputusan final.
 - Balasan `429` dan `Retry-After`; UI menjelaskan waktu tunggu, tidak melakukan retry mutasi otomatis. Redis tidak tersedia: login dan request terlindungi ditolak sementara tanpa bypass kontrol.
-- Konfigurasi Express `trust proxy` hanya untuk proxy/jalur tepercaya. Jangan percaya `X-Forwarded-For` atau `CF-Connecting-IP` dari request langsung tanpa validasi asal proxy; IP palsu tidak boleh melewati limiter.
+- Konfigurasi Go Fiber `TrustProxy` (`TRUSTED_PROXIES`) hanya untuk proxy/jalur tepercaya. Jangan percaya `X-Forwarded-For` atau `CF-Connecting-IP` dari request langsung tanpa validasi asal proxy; IP palsu tidak boleh melewati limiter.
 
 ### 11.2 Baseline keamanan OWASP
 
@@ -455,7 +459,7 @@ Kontrol berikut wajib sejak MVP; ini target verifikasi, bukan klaim sertifikasi 
 | Risiko | Kontrol backend/frontend |
 |---|---|
 | Broken access control / IDOR | Validasi sesi dan store terkini setiap request; whitelist field mutasi; abaikan/tolak aktor/store/status kiriman browser; cek kepemilikan kelompok di server |
-| Authentication failures | Token opaque acak kriptografis, expiry absolut, revoke logout, pesan login seragam, rate limit; jangan log password/token. Plaintext master legacy tetap risiko terpisah, bukan praktik aman |
+| Authentication failures | JWT HS256 (`jti` + `pv`), expiry absolut, revokasi `jti` saat logout, live revalidation Redis, pesan login seragam, 3-tier fail-closed rate limit; password plain-text master di-hash ke `$hmac-sha256$` sebelum masuk Redis; jangan log password/token |
 | Injection / XSS | Validasi tipe, panjang, enum/master, ukuran JSON dan pagination; tulis Sheets literal; React escaping, tanpa HTML mentah dari input/sheet atau `eval`; URL/protokol eksternal dibatasi |
 | Misconfiguration / cryptography | HTTPS frontend/API, TLS Redis produksi dan ACL least privilege; secret environment backend; header keamanan termasuk CSP, HSTS dan `nosniff`; error publik tanpa stack trace |
 | Resource abuse / SSRF | Batas body/request, timeout upstream, rate limit; client tidak dapat menentukan URL Sheets/Redis, range bebas atau target fetch backend |
@@ -467,7 +471,7 @@ Token pada sessionStorage memiliki risiko pencurian bila XSS; CSP dan escaping t
 
 ### 11.3 Cloudflare dan embed Google Sites
 
-- Header frontend diatur pada hosting Cloudflare, tidak cukup middleware Express. CSP membatasi script/resource dan `connect-src` ke API yang disetujui; tidak membuka `*` demi embed.
+- Header frontend diatur pada hosting Cloudflare Pages (`frontend/public/_headers`), tidak cukup middleware backend Go Fiber. CSP membatasi script/resource dan `connect-src` ke API yang disetujui; tidak membuka `*` demi embed.
 - CSP `frame-ancestors` mengizinkan hanya origin ancestor Google Sites/custom domain yang diperlukan. Verifikasi seluruh rantai iframe aktual saat staging; pembatasan path halaman Google Sites bukan isolasi yang bisa dijanjikan lewat allowlist origin.
 - `X-Frame-Options: DENY`/`SAMEORIGIN` pada frontend akan menghalangi embed lintas origin; jangan mengirim header yang bertentangan pada halaman yang memang di-embed. API tetap tidak perlu dapat di-frame. Header `frame-ancestors` harus dikirim melalui HTTP, bukan meta HTML.
 - Uji login, storage, preflight CORS, refresh, layout mobile, fokus keyboard, dan logout pada embed aktual serta akses langsung. Jika iframe menghasilkan origin opaque/storage terblokir, jangan melonggarkan CORS atau memindahkan token ke URL; sediakan buka aplikasi langsung.
@@ -516,7 +520,7 @@ Token pada sessionStorage memiliki risiko pencurian bila XSS; CSP dan escaping t
 Sebagian besar keputusan desain inti sudah disahkan pemilik pada Gate R1 (2026-11-27), Gate R0 G1–G9 (2026-11-28), serta improvement UI & Redis cache (2026-11-29). Ringkasan status:
 
 1. **Mapping role dan sesi (Disahkan):** tanpa allowlist `STORE_ROLE_IDS`; validasi `user.role_id -> role.id` dan `user.store -> store.site` per-user; TTL sesi & batas panjang NIK/password diset operator di `.env`.
-2. **Metadata minimum (Disahkan):** sheet pendamping `Bucket List Mutation Audit` (10 header) + global writer gate Redis; empat sheet existing tetap utuh. Kebijakan edit ditunda ke fase berikutnya.
+2. **Metadata minimum (Disahkan):** sheet pendamping `SHEET_NAME_BUCKET_AUDIT` (default `Bucket List Audit`, 10 header) + global writer gate Redis; empat sheet existing tetap utuh. Kebijakan edit ditunda ke fase berikutnya.
 3. **Keputusan sudah tetap:** `Key D` unik; `Input.id = Data.Key Unique`; feedback baru `Input.Status Pengerjaan = Not Done`; seluruh baris Data cocok menjadi `Status = Done`, `Status Download = NO`. Kolom download kosong tetap wajib tindak lanjut.
 4. **Field legacy feedback (Disahkan):** `Key`, `Invoice`, `Reason` diambil dari baris `ID` minimum lexicographic; `Qty Incomplete` menggunakan `sumDecimals` seluruh baris kelompok.
 5. **Mekanisme AppSheet (Gate staging terbuka):** periksa formula/automation `Status Pengerjaan` pada salinan staging agar Input tetap `Not Done` setelah Data berubah; jangan mengubah formula existing diam-diam.
@@ -530,24 +534,23 @@ Sebagian besar keputusan desain inti sudah disahkan pemilik pada Gate R1 (2026-1
 ## 14. Urutan Delivery
 
 1. Sahkan keputusan Bagian 13 dan uji kompatibilitas header/key/relasi pada salinan data, bukan produksi.
-2. Bangun auth Store Express/Redis, otorisasi, validasi dan rate limit; master auth read-only.
+2. Bangun auth Store Go Fiber v3/Redis (`internal/auth`, `internal/sync`, `internal/middleware`), otorisasi, validasi dan 3-tier rate limit; master auth read-only.
 3. Baca kelompok artikel sumber AppSheet dan master form; bangun submit unik, status ganda Data, status awal Input dan rekonsiliasi.
 4. Bangun frontend Vite React/shadcn dengan DataTable TanStack v9: login, daftar/detail, form dan hasil read-only. Monitoring Batch GET role `1`/`2` tersedia sebagai fitur baca-saja; offline feedback Excel memakai alur konfirmasi terpisah. Tanpa upload sumber/report/edit.
 5. Deploy frontend Cloudflare dan backend pada hosting yang disetujui; konfigurasi secret, CSP/CORS, proxy dan embed Google Sites.
 6. Uji acceptance criteria MVP dan Monitoring Batch, OWASP baseline, isolasi toko, concurrency, kegagalan layanan, aksesibilitas dan AppSheet bersamaan sebelum rilis.
 
-## 15. Roadmap Setelah MVP
+## 15. Roadmap Setelah Baseline `v1.0.0`
 
 Urutan usulan, bukan komitmen delivery atau izin mengubah schema:
 
 | Fase | Fitur | Prasyarat |
 |---|---|---|
+| Tersedia pada `v1.0.0` — UAT staging pending | Backend Go Fiber v3 + Redis 8.6, Store Feedback online, Offline Feedback Excel **Progressive v2**, Monitoring Batch baca-saja (role `1`/`2`), Admin Source Import **CSV-only** (role `1`/`2`), OpenAPI/Swagger opt-in | Seluruh automated tests Go & frontend lulus; UAT staging (Google Sheets + Redis nyata, 2.000 baris CSV, AppSheet co-existence, keyboard & viewport 360/768/1280, embed Google Sites) wajib sebelum aktivasi produksi |
 | Berikutnya 1 | Feedback Saya dan edit feedback | Kebijakan pemilik/PIC, akun legacy, metadata versi/audit persisten, konflik AppSheet; pertahankan `id`/`Created at` |
-| Tersedia — UAT pending | Monitoring Batch baca-saja role `1`/`2` | Automated checks lulus; UAT role, keyboard, pagination dan viewport tetap wajib sebelum dinyatakan selesai |
 | Berikutnya 2 | Dashboard Store/Admin umum dan monitoring/report tambahan | Mapping Admin, definisi agregasi kelompok/baris, freshness dan volume; Monitoring Batch yang ada tetap GET baca-saja |
-| Berikutnya 3 | Report, filter Admin, ekspor CSV/Excel | Qty TP tidak terhitung ganda, formula injection ekspor, kontrol akses lintas toko |
-| Berikutnya 4 | Upload sumber Bucket List Data, preview dan validasi import aplikasi | Kontrak file/header, duplikat Key D, batch/carry-forward, sumber tambahan sesudah submit, batas Sheets dan hasil tulis ambigu. Berbeda dari Offline Feedback Excel untuk mengisi feedback yang sudah tersedia. |
+| Berikutnya 3 | Report, filter Admin, ekspor analitik CSV/Excel | Qty TP tidak terhitung ganda, formula injection ekspor, kontrol akses lintas toko |
 
-Pembagian satu feedback ke beberapa Sloc, approval, foto, notifikasi dan integrasi ERP tetap di luar scope; perlu kebutuhan dan desain terpisah. Keamanan, rate limit dan integritas tulis bukan fitur yang ditunda.
+Pembagian satu feedback ke beberapa Sloc, approval, foto, notifikasi, jalur Excel v1 legacy, upload XLSX sumber, dan integrasi ERP tetap di luar scope. Keamanan, rate limit, dan integritas tulis bukan fitur yang ditunda.
 
-**Definisi selesai MVP:** acceptance criteria MVP lulus, keputusan kompatibilitas disahkan, dan UAT login–feedback–status pada embed serta AppSheet selesai. Roadmap tidak menghalangi kelulusan MVP. Penyusunan PRD ini tidak menyatakan aplikasi sudah dibangun atau keamanan sudah terverifikasi.
+**Definisi selesai baseline `v1.0.0`:** seluruh acceptance criteria Store, Progressive v2, Monitoring Batch, dan CSV Source Import lulus automated verification; keputusan kompatibilitas AppSheet disahkan; dan UAT staging (login–feedback–status, Progressive v2, CSV append `A:A`, embed Google Sites, dan AppSheet bersamaan) selesai sebelum rilis produksi.
