@@ -1,5 +1,14 @@
 # Project Memory
 
+## Rewrite Backend Go Fiber v3 & Penyelarasan Standar (2026-12-29)
+
+- Status: `in_progress` di branch `feat/golang-backend-rewrite-v1.0.0` (base `stg` @ `0079153`, tanpa `git worktree`).
+- Target versioning: `0.0.1` -> `1.0.0` (`major`, tag target `v1.0.0`; bump hanya pada tahap rilis akhir setelah seluruh validasi lulus & persetujuan user).
+- Spec: [2026-12-29-golang-backend-rewrite-design.md](superpowers/specs/2026-12-29-golang-backend-rewrite-design.md); Plan: [2026-12-29-golang-backend-rewrite.md](superpowers/plans/2026-12-29-golang-backend-rewrite.md).
+- Keputusan kunci: Single binary Go 1.27.5 + Fiber v3.8 + Redis 8.6 (`bucket-list:`), REST `/api/v1` + `/healthz`/`/readyz` + opt-in `/docs`, hybrid password (`bcrypt` + `$hmac-sha256$` di Redis) + JWT HS256 (`jti`/`pv`) live revalidation, hybrid cache (Master Auth periodic sync + Bucket/Options TTL `singleflight`), Gated Atomic Sheets Writer + Audit Journal, Offline Feedback Excel **Progressive v2 saja** (`excelize/v2` + 5 optimasi Go), Admin Source Import **CSV-only** (`encoding/csv`), minimal frontend cleanup.
+- Progres:
+  - Task 1 (`completed`): branch `feat/golang-backend-rewrite-v1.0.0` dibuat; 5 skills (`copywriting`, `golang-backend-development`, `shadcn`, `tailwind-v4-shadcn`, `vercel-react-best-practices`) terpasang lokal + global + CLI; `docs/MEMORY.md` -> `docs/memory.md`.
+
 ## Sync manual Super Admin
 
 - 2026-12-14 — **Tidak dilanjutkan.** Pembaruan saat request setelah cache kedaluwarsa cukup untuk kebutuhan harian: Auth 60 detik, data Bucket 30 detik, TP/reason 5 menit pada `stg`. [Plan tombol sync](superpowers/plans/2026-12-14-sync-manual-super-admin.md) hanya arsip; tidak ada task implementasi aktif.
