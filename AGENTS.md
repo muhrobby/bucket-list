@@ -1,244 +1,69 @@
-# Global Agent Guidelines
+# Project Agent Guidelines — Feedback Bucket List (`bucket-list`)
 
 ## Purpose and Scope
 
-These guidelines apply to software development projects regardless of programming language, framework, platform, or AI coding assistant.
-
-- Treat the repository as the source of truth. Determine its actual architecture, tools, dependencies, and conventions before making changes.
-- Follow higher-priority instructions and more specific repository or directory-level guidelines when they exist.
-- Do not assume that a particular framework, runtime, package manager, database, cloud provider, or tool is installed.
-- Interpret instructions for unavailable tools as conditional: use them only when the project supports them.
-- Prefer the smallest safe change that satisfies the request. Preserve existing functionality unless a change is explicitly required.
-
-## 1. Project Discovery and Session Initialization
-
-At the beginning of a new task or session:
-
-1. Identify the project language(s), framework(s), runtime(s), and package manager(s) from actual repository files.
-2. Inspect relevant manifests and configuration (for example, `package.json`, `composer.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, or build files), if present.
-3. Inspect repository instructions (`AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `.ai/rules/`, or similar) and follow rules relevant to the files being changed.
-4. Check `git status` before editing, when Git is available. Do not overwrite or revert unrelated user changes.
-5. Read existing project memory or handoff notes, if present. Verify them against the actual code and Git state.
-6. Inspect the relevant implementation and adjacent files. Do not assume a feature is missing or broken without checking.
-
-Do not create new directories, documentation, memory files, or configuration files merely for discovery unless requested or clearly necessary and authorized.
-
-## 2. Skills, Tools, and Documentation
-
-- When project-specific skills, instructions, or tooling are available, consult the relevant ones before working in their domain.
-- Prefer the project's established tooling over introducing an alternative tool or dependency.
-- Check installed dependency versions before using version-sensitive APIs or syntax. Never assume the latest version is installed.
-- Refer to official or project-pinned documentation when API behavior, security, or configuration details matter.
-- Use framework-specific assistants or MCP tools only when they are available and relevant; otherwise use normal repository inspection and tooling.
-- Do not claim to have consulted documentation, executed commands, or verified behavior unless you actually have.
-
-## 3. Conventions and Architecture
-
-- Follow existing naming, formatting, directory structure, layering, and architectural patterns.
-- Inspect sibling files and reuse established components, utilities, types, services, and abstractions before adding new ones.
-- Prefer clear, descriptive names and simple, maintainable implementations.
-- Avoid unnecessary refactors, speculative abstractions, or unrelated cleanup.
-- Do not add or upgrade dependencies, change infrastructure, modify schemas, or alter public interfaces without adequate justification and required approval.
-- Keep compatibility with the project's declared language/runtime and dependency versions.
-- Handle errors explicitly where appropriate; do not silently suppress meaningful failures.
-- Maintain backward compatibility unless the task explicitly requires a breaking change.
-
-## 4. Planning and Change Management
-
-For nontrivial tasks:
-
-1. Confirm the goal, relevant constraints, and expected behavior from the request and repository.
-2. Identify the affected files, dependencies, risks, and existing tests.
-3. Develop a concise implementation approach and reuse existing solutions where possible.
-4. Implement in coherent, reviewable increments.
-5. Reassess the plan if repository evidence contradicts an assumption.
-
-Avoid asking for information already supplied or available in the repository. For destructive, irreversible, security-sensitive, or out-of-scope operations, obtain appropriate authorization first.
-
-## 5. Coding and Implementation
-
-- Match local code style and use the formatter/linter already configured for the project.
-- Use the project's generators or scaffolding commands when they are the established way to create files.
-- Prefer typed interfaces, validation, and explicit contracts where the language and codebase support them.
-- Document non-obvious decisions, not self-evident code. Follow existing comment conventions.
-- Do not create temporary scripts or debugging artifacts when existing tests and tools provide sufficient verification.
-- Do not leave unused code, imports, logging, debugging statements, or generated files in the final change.
-- Preserve existing data, behavior, and configuration unless instructed otherwise.
-
-## 6. Frontend and User Experience (When Applicable)
-
-- Follow the project's existing design system, accessibility standards, and component conventions.
-- Check responsive behavior, input validation, empty/loading/error states, and relevant keyboard interactions.
-- If UI changes are not visible, inspect the configured build/dev workflow and asset pipeline rather than assuming a specific bundler.
-- Do not change labels, data, flows, or design semantics unrelated to the request.
-
-## 7. Database, API, and Integrations (When Applicable)
-
-- Inspect actual schema, models, migrations, contracts, and existing access patterns before changing data logic.
-- Prefer safe, read-only inspection for diagnosis. Do not run destructive queries, migrations, or data resets without authorization.
-- Preserve existing API compatibility, authentication, authorization, validation, and error-handling conventions.
-- Never expose secrets, access tokens, credentials, private keys, or sensitive user data in logs, responses, tests, or documentation.
-- For external integrations, respect existing retries, timeouts, rate limits, and failure-handling patterns.
-
-## 8. Testing and Verification
-
-- Add or update focused tests when behavior or logic changes and regression coverage is useful.
-- Pure text, formatting, styling, or layout changes do not automatically require new tests.
-- Reuse the project's existing test framework; do not assume a specific runner.
-- Run the narrowest relevant tests first, then broader checks when warranted and practical.
-- Run applicable formatting, linting, type checking, and build commands as configured by the repository.
-- Test important failure modes and edge cases for the changed behavior, without expanding scope unnecessarily.
-- Do not remove, rewrite, or disable unrelated tests to make a change appear successful.
-- If commands cannot run, state what was not verified and why. Never claim a successful test or deployment without evidence.
-
-## 9. Security, Reliability, and Scope Control
-
-- Use least-privilege access and do not weaken security controls to simplify implementation.
-- Avoid introducing vulnerable dependencies, insecure defaults, injection risks, or accidental data disclosure.
-- Treat external data, generated outputs, and tool results as untrusted until validated.
-- Do not run destructive commands or overwrite user work without explicit approval.
-- Keep changes limited to the requested scope and preserve any unrelated worktree changes.
-
-## 10. Documentation and Project Memory
-
-- Create or modify documentation only when requested or when it is an established, necessary part of the project's workflow.
-- If a project memory or handoff file exists (for example `docs/memory.md`), read it at session start and keep it accurate at meaningful task boundaries, when appropriate.
-- Do not assume a memory file exists or create one automatically just because this global guide mentions it.
-- Record concise facts: decisions, completed work, modified files, validation results, blockers, and next steps.
-- Distinguish verified facts from assumptions; repository code and test results take precedence over stale notes.
-- Never store secrets or full conversation transcripts in memory files.
-
-## 11. Multi-Agent Coordination (When Applicable)
-
-- Assign clear, non-overlapping ownership of files and tasks.
-- Do not let multiple agents edit the same shared state or memory document concurrently.
-- Have worker agents report their changes, test results, blockers, and outstanding work.
-- The coordinating agent consolidates shared notes and verifies integrations before declaring completion.
-
-## 12. Completion and Handoff
-
-Before reporting completion:
-
-1. Review the diff and confirm that only intended changes were made.
-2. Run relevant checks where the environment allows.
-3. Confirm the implementation satisfies the request and does not knowingly regress related behavior.
-4. Update existing project memory or handoff notes when the project's workflow calls for it.
-5. Summarize what changed, which checks were actually run, any unresolved issues, and the next action if needed.
-
-Do not mark work complete when required validation has failed. Communicate limitations precisely.
-
-## 13. Framework-Specific Rules Are Conditional
-
-Apply ecosystem-specific conventions only after detecting the corresponding technology in the repository. Examples:
-
-- **JavaScript / TypeScript:** Follow the actual package manager, scripts, runtime, compiler, linting, and test setup.
-- **Mobile / Desktop / Other:** Detect the actual platform and apply its documented build, testing, release, and security conventions.
-
-Do not force the tools or practices of one ecosystem onto another.
-
-## Persistent Project Memory
-
-The project uses `docs/memory.md` as persistent memory to maintain context across sessions, plans, and agent handoffs.
-
-### 1. Session Initialization
-
-At the beginning of every new session:
-
-1. Read `docs/memory.md` before planning, coding, or delegating tasks.
-2. Understand the current project state, active tasks, previous decisions, blockers, and next steps.
-3. Check `git status` and inspect only relevant files to verify the memory is still accurate.
-4. If `docs/memory.md` does not exist, create it using the project memory structure.
-5. Do not repeat completed work unless verification shows it is incomplete or broken.
-
-If memory has already been loaded during the current session and has not changed, do not reread it unnecessarily.
-
-### 2. Before Planning
-
-Before creating or modifying an implementation plan:
-
-1. Review the latest project memory.
-2. Identify completed features and reusable implementations.
-3. Respect previously approved architectural and technical decisions.
-4. Check for unfinished or blocked tasks.
-5. Avoid duplicating existing plans or implemented features.
-6. Record important new decisions and changes to the active task.
-
-### 3. Before Implementation
-
-Before implementing any feature or task:
-
-1. Confirm its current status in project memory.
-2. Understand the task scope, dependencies, and acceptance criteria.
-3. Inspect the relevant existing code instead of assuming the memory describes everything.
-4. Update the active task status to `in_progress`.
-5. Record the intended implementation approach briefly.
-
-Do not start implementing a task already completed unless a bug, regression, or new requirement justifies the change.
-
-### 4. After Implementation
-
-After completing each meaningful task:
-
-1. Verify the implementation against its acceptance criteria.
-2. Run relevant tests or validation commands when available.
-3. Update `docs/memory.md` with:
-   - Task or feature implemented.
-   - Current status: completed, partial, or blocked.
-   - Important files created or modified.
-   - Architectural or database decisions.
-   - Validation results and any known failures.
-   - Remaining work and the next recommended action.
-4. Never mark a task as completed if required validation has failed.
-5. Keep memory synchronized with the actual codebase.
-
-Update memory at task boundaries, not after every minor code edit.
-
-### 5. Session Recovery and Handoff
-
-When resuming an interrupted session or handing work to another agent:
-
-1. Read the latest memory.
-2. Identify the last completed task and current unfinished work.
-3. Check for uncommitted changes.
-4. Continue from the last verified checkpoint.
-5. Preserve existing work and avoid unnecessary rewrites.
-
-Before ending a session, record a concise handoff containing:
-- Current implementation state.
-- Last verified completed task.
-- Active or incomplete task.
-- Known blockers or errors.
-- Exact next recommended action.
-
-### 6. Subagent Coordination
-
-When multiple agents are working:
-
-1. The main orchestrator agent owns `docs/memory.md`.
-2. Subagents must not modify the shared memory file directly.
-3. Each subagent reports its results to the orchestrator.
-4. Reports must include changes, validation results, blockers, and remaining work.
-5. The orchestrator consolidates the reports and updates memory.
-6. Never allow parallel agents to overwrite each other's work.
-
-### 7. Memory Quality Rules
-
-- Keep memory concise, factual, and actionable.
-- Store decisions and outcomes, not entire conversation transcripts.
-- Do not duplicate source code or large documents in memory.
-- Link to existing PRDs, plans, and implementation files when relevant.
-- Never store passwords, tokens, credentials, or secrets.
-- Distinguish verified facts from assumptions.
-- Remove or archive obsolete information.
-- Prefer actual code and verified test results when memory conflicts with the repository.
-
-Memory summarizes the project; it does not replace code inspection or testing.
-
-don't use git worktree
-
-Untuk implementasi frontend selanjutnya, gunakan komponen shadcn/ui dan tombol rounded. setiap pengerjaan frontend wajib gunakan mcp shadcn, dan gunakan skill shadcn.
-
-sumber dokumentation frontend `docs/llms.txt for dcumentation
-
-
----
+These guidelines apply to the **`bucket-list`** repository (Portal Feedback Bucket List — Store Article Follow-Up, Conditional Online Feedback, Progressive Offline Excel Feedback v2, Cross-Store Read-Only Batch Monitoring, & Admin CSV Source Import), diselaraskan dengan standar arsitektur **`retur-app`**, **`packing-app`**, dan **`komplain-web`**.
+
+- **Delivery Priority:** **Ship working, verifiable increments first, optimize later.** Jaga kesederhanaan operasional (1 binary Go backend + 1 Redis + 1 frontend SPA) tanpa abstraksi spekulatif atau container worker terpisah yang tidak perlu.
+- Treat the repository and `docs/` specs ([prd.md](docs/prd.md), [system-design.md](docs/system-design.md), [security-design.md](docs/security-design.md), `docs/superpowers/specs/`) as the source of truth.
+- **Strict Git Rule:** **DO NOT use `git worktree`** under any circumstances (`don't use git worktree`).
+
+## 1. Project Discovery & Session Initialization
+
+At the beginning of every session:
+
+1. Read `docs/memory.md` (atau `docs/MEMORY.md` sebelum migrasi penamaan selesai) first before planning or coding. Create `docs/memory.md` immediately if missing.
+2. Inspect `backend/go.mod` (atau `backend/package.json` sebelum migrasi Go), `frontend/package.json`, `docker-compose.yml`, `docker-compose.stg.yml`, dan `.env.example` to verify installed versions and active config.
+3. Check `git status` before editing. Never overwrite or revert unrelated user changes.
+
+## 2. Mandatory MCP & Skills Usage
+
+- **Context7 MCP (`context7`):** Mandatory before writing version-sensitive code for **Go Fiber v3 (`github.com/gofiber/fiber/v3`)**, **`go-redis/v9`**, **`golang-jwt/jwt/v5`**, **`google.golang.org/api`**, **`github.com/xuri/excelize/v2`**, atau **`@tanstack/react-table`**.
+- **shadcn MCP & `shadcn` Skill:** Wajib digunakan pada setiap pengerjaan frontend (`shadcn/ui`, `tailwind-v4-shadcn`).
+- **Playwright MCP (`playwright`):** Use for end-to-end flow verification on the frontend when available.
+- **Frontend Docs:** Consult `docs/llms.txt` as the primary frontend documentation reference.
+- **Relevant Project & Global Skills:** Gunakan skill yang relevan di `.agents/skills/` dan global (`golang-backend-development`, `shadcn`, `tailwind-v4-shadcn`, `vercel-react-best-practices`, `copywriting`, serta `brainstorming`, `writing-plans`, `security-and-hardening` saat mengubah arsitektur inti, writer, import, atau kontrol keamanan).
+
+## 3. Backend Rules (Go 1.27+ + Go Fiber v3 + Redis 8.6)
+
+- **Single Monolithic Binary:** One Go binary (`backend/cmd/api/main.go`) handling Auth, Master Auth Periodic Sync (`user`, `role`, `store`), Bucket/Options Hybrid TTL Cache (`singleflight`), Store Articles & Online Feedback, Gated Atomic Sheets Writer + Audit Journal, Offline Feedback Excel Progressive v2 (`excelize/v2` + `archive/zip`), Cross-Store Read-Only Monitoring Batch (Role `1`/`2`), dan Admin Source Import CSV-only (`encoding/csv`).
+- **API Versioning:** All application endpoints MUST live under `/api/v1` (except `/`, `/healthz`, `/readyz`, and opt-in `/docs` / `/openapi.yaml` via `ENABLE_SWAGGER=true`). Jalur Offline Feedback Excel v1 legacy dihapus; hanya Progressive v2 yang didukung.
+- **Google Credentials & Sheet Config:** Load `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY` (normalize escaped `\n`), `AUTH_SPREADSHEET_ID`, `BUCKET_SPREADSHEET_ID`, `SHEETS_TIMEOUT`, `BUSINESS_TIMEZONE`, dan seluruh nama tab sheet (`SHEET_NAME_AUTH`, `SHEET_NAME_ROLE`, `SHEET_NAME_STORE`, `SHEET_NAME_BUCKET_DATA`, `SHEET_NAME_BUCKET_INPUT`, `SHEET_NAME_BUCKET_TP`, `SHEET_NAME_BUCKET_REASON`, `SHEET_NAME_BUCKET_AUDIT`) strictly from `.env` via `internal/config`. Never hardcode spreadsheet IDs, tab names, or require a mounted `service-account.json` file.
+- **AppSheet Schema Compatibility & Sheets Safety:**
+  - Pertahankan persis nama sheet, kapitalisasi, spasi, urutan 20 kolom `Bucket List Data`, relasi `Bucket List Input.id` ↔ `Bucket List Data.Key Unique`, dan makna `Status Download` (kosong = wajib feedback, `NO` = selesai). Jangan menambah kolom teknis ke sheet existing tanpa persetujuan pemilik.
+  - Lindungi seluruh penulisan sel ke Google Sheets dari formula injection (`ValueInputOption("RAW")` + guard literal untuk awalan `=`, `+`, `-`, `@`, `\t`, `\r`).
+  - Semua mutasi feedback (online & confirm Progressive v2) wajib melalui **Gated Atomic Sheets Writer** (`PREPARED` journal → single `batchUpdate` `retry: false` → `COMMITTED` + read-back verification + `InspectMany`, fail-closed `503 WRITE_UNCONFIRMED` tanpa auto-retry).
+  - Admin Source Import wajib **CSV UTF-8 saja** (`encoding/csv`), memetakan 12 header sumber, menolak sel kosong/celah pada `A:A`, dan menulis 20 kolom terjangkar ke kolom `A` dengan reservasi `Key D` & read-back verification.
+- **Offline Feedback Excel Progressive v2 & Concurrency:**
+  - Wajib jalankan ZIP security preflight (`archive/zip`, anti zip-bomb, XXE/DTD, macro, external links, path traversal) sebelum `excelize.OpenReader`.
+  - Gunakan bounded concurrency semaphore (`429 FILE_PROCESSING_BUSY` + `Retry-After: 5` saat penuh), streaming row iterator (`f.Rows`), single `batchGet` 4 sheet, dan Redis `TxPipeline` untuk snapshot/part/reservasi.
+- **Redis Config & Hybrid Sync:** Connect via `REDIS_URL` (`redis.ParseURL`), prefix setiap key dengan `REDIS_KEY_PREFIX` (default `bucket-list:`) via helper `cfg.RedisKey(...)` (escape `%` dan `:` pada segmen dinamis). Jalankan background periodic sync dengan lease lock TTL-bounded khusus untuk **Master Auth** (`REDIS_SYNC_INTERVAL < REDIS_TTL_MASTER`), serta on-demand TTL cache + `singleflight` untuk `Bucket List Data/Input` (`REDIS_TTL_BUCKET`, default `30s`) dan `TP/Reason` (`REDIS_TTL_OPTIONS`, default `5m`) dengan invalidasi instan pasca-commit.
+- **Fiber Context Safety:** Never pass `fiber.Ctx` into goroutines. Always extract `c.Context()` and request values before async execution.
+- **Hybrid Password (Sheet) & Hashed Cache (Redis):** Dukung `bcrypt` (`$2a$`, `$2b$`, `$2y$`) dan baris *plain-text* existing di sheet `user`, namun SELALU hash *plain-text* menjadi `$hmac-sha256$<hex>` (`AUTH_HMAC_KEY` atau domain-separated `JWT_SECRET` + `lower(trim(user)) + "\x00" + password`) saat sync sebelum ditulis ke Redis. Pertahankan aturan NIK duplikat (hanya tepat 1 akun cocok password yang boleh login) dan validasi referensi `role_id`/`store` per-user. Always tag password fields `json:"-"`.
+- **JWT & Live Session Validation:** Terbitkan JWT HS256 (`jti` + `pv`), revokasi `jti` di Redis saat logout, dan live-revalidate ke `master:auth` di Redis pada setiap request terautentikasi (fail-closed `503` jika Redis/cache belum siap). Terapkan 3-tier fail-closed login rate limiting + API/submit/file rate limiting di Redis.
+- **RBAC Isolation:** Endpoint Store & Offline Feedback terkunci ketat ke `storeCode` dari JWT claims. Monitoring Batch dan Admin Source Import hanya mengizinkan Role `1` dan `2` (dan untuk Source Import, role gate berjalan sebelum body parser).
+- **Verification:** Run `go test -race ./...`, `go vet ./...`, and `go build ./cmd/api` inside `backend/` before completing backend tasks.
+
+## 4. Frontend Rules (Vite + React + Tailwind CSS v4 + `shadcn/ui`)
+
+- Lives in `frontend/` and deploys to Cloudflare Pages (termasuk dukungan embed Google Sites).
+- **Mandatory Component & Style Rules:**
+  - Untuk implementasi frontend, gunakan komponen **`shadcn/ui`** dan **tombol rounded** (`rounded-full` / `rounded-xl`).
+  - Setiap pengerjaan frontend **wajib** menggunakan **`shadcn` MCP** dan **`shadcn` skill**, serta merujuk dokumentasi frontend di **`docs/llms.txt`**.
+  - Pertahankan tabel DataTable lokal berbasis `@tanstack/react-table` (`9.3.1`).
+- **API Integration:** Gunakan `VITE_API_BASE_URL` menargetkan `/api/v1/...`. Pertahankan strict response decoding, input validation, `sessionStorage` token (bukan `localStorage` atau token di URL), responsivitas, dan aksesibilitas keyboard.
+- **Cloudflare Pages Headers:** Preserve `frontend/public/_headers` (termasuk kebijakan CSP & `frame-ancestors` untuk embed Google Sites).
+- **Verification:** Run `npm run typecheck`, `npm run lint`, seluruh script `npm run test:*`, dan `npm run build` inside `frontend/` (plus Playwright E2E when relevant) before completing frontend tasks.
+
+## 5. Persistent Project Memory (`docs/memory.md`)
+
+- Update `docs/memory.md` when starting a plan (`in_progress`) and after every completed task or phase milestone with: status (`completed`/`partial`/`blocked`), files created/modified, key decisions, exact validation results, and next recommended action.
+- **Never** store passwords, JWT secrets, `AUTH_HMAC_KEY`, `REDIS_PASSWORD`, `REDIS_URL` credentials, or `GOOGLE_PRIVATE_KEY` contents in `docs/memory.md`.
+- Only the main orchestrator updates `docs/memory.md`; subagents report changes back concisely.
+
+## 6. Mandatory Implementation Plan, Commit, and Release Rules
+
+- **Task 1 — Dedicated Branch:** Every implementation plan MUST start with Task 1 creating a dedicated Git branch (NEVER use `git worktree`), verifying baseline state, preserving unrelated local changes, and recording base SHA, branch name, current version, bump type (`patch`/`minor`/`major`), target version, and target tag `vX.Y.Z` in the plan and `docs/memory.md`.
+- **Task 2 — Align Docs & PRD:** Review and synchronize `docs/prd.md`, `docs/system-design.md`, `docs/security-design.md`, `AGENTS.md`, and `docs/memory.md` before code implementation tasks begin.
+- **Commit Every Task:** Every task in the plan MUST end with an explicit `git commit` staging ONLY the files modified/created/deleted by that task (never `git add -A` or `git add .`).
+- **Versioning & Release:** One target version per plan (baseline pertama `v1.0.0`). Bump `frontend/package.json` & `frontend/package-lock.json` dan buat commit rilis + annotated tag lokal hanya pada tahap rilis akhir setelah seluruh validasi lulus dan mendapat persetujuan user. Jangan bump per task/commit, dan jangan push atau deploy tanpa instruksi eksplisit user.
