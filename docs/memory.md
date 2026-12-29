@@ -9,6 +9,7 @@
 - Progres:
   - Task 1 (`completed`): branch `feat/golang-backend-rewrite-v1.0.0` dibuat; 5 skills (`copywriting`, `golang-backend-development`, `shadcn`, `tailwind-v4-shadcn`, `vercel-react-best-practices`) terpasang lokal + global + CLI; `docs/MEMORY.md` -> `docs/memory.md`.
   - Task 2 (`completed`): [prd.md](prd.md) diperbarui ke v2.0 (Go Fiber v3, hybrid auth, Progressive v2 only, CSV-only Source Import, SemVer `v1.0.0`); dibuat [system-design.md](system-design.md) & [security-design.md](security-design.md); file plan [2026-12-29-golang-backend-rewrite.md](superpowers/plans/2026-12-29-golang-backend-rewrite.md) di-commit. Validasi `git diff --check` & scan `TBD`/`TODO`/`FIXME` bersih (`DOCS_CLEAN`).
+  - Task 3 (`completed`): backend Node.js legacy (`src/`, `test/`, `package*.json`, `Dockerfile*`, `docker-compose*.yml`, `node_modules/`) dihapus sambil mempertahankan `backend/.env` lokal; `backend/go.mod` (`bucket-list/backend`, `jwt/v5@v5.4.0`, `godotenv@v1.5.1`), `internal/config/config.go`, dan `internal/model/models.go` diimplementasikan. Validasi `go test -race -v ./internal/config ./internal/model` & `go vet ./...` lulus (PASS).
 
 ## Sync manual Super Admin
 
