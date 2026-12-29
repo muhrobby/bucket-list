@@ -14,19 +14,9 @@ export type Identity = {
 
 export type StoragePort = Pick<Storage, "getItem" | "setItem" | "removeItem">
 
-export type FeedbackFileResponse = {
-  status: 200 | 201 | 422
-  blob: Blob | null
-  value: unknown
-  exportId: string | null
-  expiresAt: number | null
-  articleCount?: number | null
-  totalPendingCount?: number | null
-}
-
 export type ProgressiveFeedbackFileResponse = {
-  status: 200 | 201 | 409 | 422
-  kind: "json" | "file" | "legacy"
+  status: 200 | 201 | 422
+  kind: "json" | "file"
   blob: Blob | null
   mime: string | null
   filename: string | null
@@ -35,7 +25,6 @@ export type ProgressiveFeedbackFileResponse = {
   editableCount: number | null
   operatorCount: number | null
   partCount: number | null
-  legacyExportId: string | null
 }
 
 /**
@@ -72,12 +61,6 @@ export type SessionClient = {
   clear(): void
   get(path: string, signal?: AbortSignal): Promise<unknown>
   post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown>
-  feedbackFile(
-    path: string,
-    body: unknown | Blob,
-    signal?: AbortSignal
-  ): Promise<FeedbackFileResponse>
-  feedbackFileStatus(exportId: string, signal?: AbortSignal): Promise<unknown>
   progressiveFeedbackFile(
     path: string,
     method: "GET" | "POST",
@@ -120,16 +103,8 @@ const SOURCE_UPLOAD_TIMEOUT_MS = 120_000
 const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 const ZIP_MIME = "application/zip"
-const FEEDBACK_FILE_MAX_BYTES = 8 * 1024 * 1024
 const PROGRESSIVE_XLSX_MAX_BYTES = 2 * 1024 * 1024
 const PROGRESSIVE_ZIP_MAX_BYTES = 16 * 1024 * 1024
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-const FEEDBACK_FILE_POST_PATHS = [
-  /^\/feedback-exports$/,
-  /^\/feedback-exports\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/validate$/i,
-  /^\/feedback-exports\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/confirm$/i,
-]
 const PROGRESSIVE_EXPORT_PATH = /^\/feedback-exports\/progressive$/
 const PROGRESSIVE_VALIDATE_PATH = /^\/feedback-exports\/progressive\/validate$/
 const PROGRESSIVE_CONFIRM_PATH =
@@ -279,10 +254,8 @@ async function readBoundedBinaryBlob(
   return { blob: new Blob(chunks, { type: mime }), mime }
 }
 
-function isFeedbackFilePostPath(path: string): boolean {
-  if (path.includes("?") || path.includes("#")) return false
-  return FEEDBACK_FILE_POST_PATHS.some((pattern) => pattern.test(path))
-}
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function invalidFileResponse(): SessionError {
   return new SessionError(
@@ -290,48 +263,6 @@ function invalidFileResponse(): SessionError {
     502,
     "Respons file feedback tidak valid."
   )
-}
-
-function parseExportIdHeader(value: string | null): string {
-  if (value === null || !UUID_PATTERN.test(value.trim())) {
-    throw invalidFileResponse()
-  }
-  return value.trim().toLowerCase()
-}
-
-function parseExpiryHeader(value: string | null, currentNow: number): number {
-  if (value === null || !/^[0-9]{1,16}$/.test(value.trim())) {
-    throw invalidFileResponse()
-  }
-  const parsed = Number(value.trim())
-  if (!Number.isSafeInteger(parsed) || parsed <= currentNow) {
-    throw invalidFileResponse()
-  }
-  return parsed
-}
-
-function parseOptionalPositiveIntHeader(value: string | null): number | null {
-  if (value === null) return null
-  if (!/^[0-9]{1,9}$/.test(value.trim())) throw invalidFileResponse()
-  const parsed = Number(value.trim())
-  if (!Number.isSafeInteger(parsed) || parsed < 1) throw invalidFileResponse()
-  return parsed
-}
-
-async function readXlsxBlob(response: Response): Promise<Blob> {
-  const contentType = response.headers.get("Content-Type") ?? ""
-  if (!contentType.includes(XLSX_MIME)) throw invalidFileResponse()
-  let blob: Blob
-  try {
-    blob = await response.blob()
-  } catch {
-    throw invalidFileResponse()
-  }
-  if (blob.size === 0 || blob.size > FEEDBACK_FILE_MAX_BYTES) {
-    throw invalidFileResponse()
-  }
-  if (blob.type !== "" && blob.type !== XLSX_MIME) throw invalidFileResponse()
-  return blob
 }
 
 function createAbortError(): Error {
@@ -852,210 +783,6 @@ export function createSessionClient(options: {
     )
   }
 
-  async function feedbackFile(
-    path: string,
-    body: unknown | Blob,
-    signal?: AbortSignal
-  ): Promise<FeedbackFileResponse> {
-    if (!isFeedbackFilePostPath(path)) {
-      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
-    }
-    const isBlob = body instanceof Blob
-    let serialized: unknown = body
-    if (!isBlob) {
-      try {
-        const encoded = JSON.stringify(body)
-        if (typeof encoded !== "string") throw new Error("not-json")
-        serialized = encoded
-      } catch {
-        throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
-      }
-    }
-
-    const token = readToken()
-    if (!token) {
-      throw new SessionError("SESSION_INVALID", 401, "Sesi tidak valid.")
-    }
-    if (signal?.aborted) throw createAbortError()
-
-    const myGeneration = generation
-    const controller = new AbortController()
-    const abort = () => controller.abort()
-    signal?.addEventListener("abort", abort, { once: true })
-    const timer = setTimeout(() => controller.abort(), fileTimeoutMs)
-
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
-    headers["Content-Type"] = isBlob ? XLSX_MIME : "application/json"
-
-    try {
-      let response: Response
-      try {
-        response = await fetchImpl(`${baseUrl}${path}`, {
-          method: "POST",
-          headers,
-          body: serialized as BodyInit,
-          credentials: "omit",
-          cache: "no-store",
-          signal: controller.signal,
-        })
-      } catch (error) {
-        if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-        if (controller.signal.aborted) {
-          throw new SessionError(
-            "TIMEOUT",
-            0,
-            "Permintaan file feedback melewati batas waktu. Hasil simpan belum terkonfirmasi; periksa hasil sebelum mencoba lagi."
-          )
-        }
-        if (error instanceof SessionError) throw error
-        throw new SessionError(
-          "NETWORK_ERROR",
-          0,
-          "Tidak dapat terhubung ke layanan. Hasil simpan belum terkonfirmasi; periksa hasil sebelum mencoba lagi."
-        )
-      }
-
-      if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-      if (response.status === 401 || response.status === 403) {
-        clear()
-        throw await toSessionError(response)
-      }
-      if (response.status !== 200 && response.status !== 201 && response.status !== 422) {
-        throw await toSessionError(response)
-      }
-
-      if (response.status === 200) {
-        const contentType = response.headers.get("Content-Type") ?? ""
-        if (!contentType.includes("application/json")) throw invalidFileResponse()
-        let payload: unknown
-        try {
-          payload = await response.json()
-        } catch {
-          throw invalidFileResponse()
-        }
-        if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-        return {
-          status: 200,
-          blob: null,
-          value: payload,
-          exportId: null,
-          expiresAt: null,
-        }
-      }
-
-      if (response.status === 422) {
-        const contentType = response.headers.get("Content-Type") ?? ""
-        // A JSON 422 is a public error (busy/timeout/session), not a correction file.
-        if (contentType.includes("application/json")) throw await toSessionError(response)
-        if (response.headers.get("X-Feedback-Result") !== "rejected") {
-          throw invalidFileResponse()
-        }
-        const blob = await readXlsxBlob(response)
-        if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-        return { status: 422, blob, value: null, exportId: null, expiresAt: null }
-      }
-
-      const exportId = parseExportIdHeader(response.headers.get("X-Export-Id"))
-      const expiresAt = parseExpiryHeader(response.headers.get("X-Export-Expires-At"), now())
-      const articleCount = parseOptionalPositiveIntHeader(response.headers.get("X-Export-Count"))
-      const totalPendingCount = parseOptionalPositiveIntHeader(
-        response.headers.get("X-Export-Total-Pending")
-      )
-      if (
-        (articleCount === null) !== (totalPendingCount === null) ||
-        (articleCount !== null && totalPendingCount !== null && articleCount > totalPendingCount)
-      ) {
-        throw invalidFileResponse()
-      }
-      const blob = await readXlsxBlob(response)
-      if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-      return {
-        status: 201,
-        blob,
-        value: null,
-        exportId,
-        expiresAt,
-        articleCount,
-        totalPendingCount,
-      }
-    } finally {
-      clearTimeout(timer)
-      signal?.removeEventListener("abort", abort)
-    }
-  }
-
-  async function feedbackFileStatus(
-    exportId: string,
-    signal?: AbortSignal
-  ): Promise<unknown> {
-    if (!UUID_PATTERN.test(exportId)) {
-      throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
-    }
-    const token = readToken()
-    if (!token) {
-      throw new SessionError("SESSION_INVALID", 401, "Sesi tidak valid.")
-    }
-    if (signal?.aborted) throw createAbortError()
-
-    const myGeneration = generation
-    const controller = new AbortController()
-    const abort = () => controller.abort()
-    signal?.addEventListener("abort", abort, { once: true })
-    const timer = setTimeout(() => controller.abort(), fileTimeoutMs)
-
-    try {
-      let response: Response
-      try {
-        response = await fetchImpl(
-          `${baseUrl}/feedback-exports/${exportId.toLowerCase()}/status`,
-          {
-            method: "GET",
-            headers: { Authorization: `Bearer ${token}` },
-            credentials: "omit",
-            cache: "no-store",
-            signal: controller.signal,
-          }
-        )
-      } catch (error) {
-        if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-        if (controller.signal.aborted) {
-          throw new SessionError(
-            "TIMEOUT",
-            0,
-            "Pemeriksaan hasil feedback melewati batas waktu."
-          )
-        }
-        if (error instanceof SessionError) throw error
-        throw new SessionError(
-          "NETWORK_ERROR",
-          0,
-          "Tidak dapat terhubung ke layanan. Periksa koneksi lalu coba lagi."
-        )
-      }
-
-      if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-      if (response.status === 401 || response.status === 403) {
-        clear()
-        throw await toSessionError(response)
-      }
-      if (!response.ok) throw await toSessionError(response)
-
-      const contentType = response.headers.get("Content-Type") ?? ""
-      if (!contentType.includes("application/json")) throw invalidFileResponse()
-      let payload: unknown
-      try {
-        payload = await response.json()
-      } catch {
-        throw invalidFileResponse()
-      }
-      if (signal?.aborted || myGeneration !== generation) throw createAbortError()
-      return payload
-    } finally {
-      clearTimeout(timer)
-      signal?.removeEventListener("abort", abort)
-    }
-  }
-
   async function progressiveFeedbackFile(
     path: string,
     method: "GET" | "POST",
@@ -1150,46 +877,6 @@ export function createSessionClient(options: {
         throw await toSessionError(response)
       }
 
-      if (route === "validate" && response.status === 409) {
-        const retryAfterSeconds = parseRetryAfter(response.headers)
-        const respContentType = response.headers.get("Content-Type") ?? ""
-        if (!respContentType.includes("application/json")) {
-          throw await toSessionError(response)
-        }
-        let payload: unknown
-        try {
-          payload = await response.json()
-        } catch {
-          throw invalidFileResponse()
-        }
-        if (isCancelled()) throw createAbortError()
-        const errorObj = (payload as { error?: { code?: unknown; message?: unknown } })?.error
-        const code = isNonEmptyString(errorObj?.code) ? errorObj.code : "REQUEST_FAILED"
-        const message = isNonEmptyString(errorObj?.message)
-          ? errorObj.message
-          : fallbackMessageForStatus(409)
-        if (code === "LEGACY_TEMPLATE") {
-          const legacyHeader = response.headers.get("X-Feedback-Legacy-Export-Id")
-          if (!legacyHeader || !UUID_PATTERN.test(legacyHeader.trim())) {
-            throw invalidFileResponse()
-          }
-          return {
-            status: 409,
-            kind: "legacy",
-            blob: null,
-            mime: null,
-            filename: null,
-            value: payload,
-            articleCount: null,
-            editableCount: null,
-            operatorCount: null,
-            partCount: null,
-            legacyExportId: legacyHeader.trim().toLowerCase(),
-          }
-        }
-        throw new SessionError(code, 409, message, retryAfterSeconds)
-      }
-
       if (route === "validate" && response.status === 422) {
         const respContentType = response.headers.get("Content-Type") ?? ""
         if (respContentType.includes("application/json")) {
@@ -1218,7 +905,6 @@ export function createSessionClient(options: {
           editableCount: null,
           operatorCount: null,
           partCount: null,
-          legacyExportId: null,
         }
       }
 
@@ -1258,7 +944,6 @@ export function createSessionClient(options: {
           editableCount,
           operatorCount,
           partCount,
-          legacyExportId: null,
         }
       }
 
@@ -1300,7 +985,6 @@ export function createSessionClient(options: {
           editableCount,
           operatorCount,
           partCount,
-          legacyExportId: null,
         }
       }
 
@@ -1328,7 +1012,6 @@ export function createSessionClient(options: {
         editableCount: null,
         operatorCount: null,
         partCount: null,
-        legacyExportId: null,
       }
     } finally {
       clearTimeout(timer)
@@ -1343,6 +1026,9 @@ export function createSessionClient(options: {
   ): Promise<unknown> {
     if (!(file instanceof Blob) || file.size <= 0 || typeof onUploadPercent !== "function") {
       throw new SessionError("INVALID_REQUEST", 400, "Permintaan tidak valid.")
+    }
+    if (typeof File !== "undefined" && file instanceof File && !file.name.toLowerCase().endsWith(".csv")) {
+      throw new SessionError("INVALID_REQUEST", 400, "Pilih file berformat .csv UTF-8.")
     }
     const token = readToken()
     if (!token) {
@@ -1461,7 +1147,7 @@ export function createSessionClient(options: {
       try {
         xhr.open("POST", `${baseUrl}${SOURCE_IMPORT_PREVIEW_PATH}`)
         xhr.setRequestHeader("Authorization", `Bearer ${token}`)
-        xhr.setRequestHeader("Content-Type", typeof File !== "undefined" && file instanceof File && file.name.toLowerCase().endsWith(".csv") ? "text/csv" : XLSX_MIME)
+        xhr.setRequestHeader("Content-Type", "text/csv; charset=utf-8")
         xhr.send(file)
       } catch {
         finish(() =>
@@ -1523,8 +1209,6 @@ export function createSessionClient(options: {
     clear,
     get,
     post,
-    feedbackFile,
-    feedbackFileStatus,
     progressiveFeedbackFile,
     sourceImportPreview,
     sourceImportConfirm,

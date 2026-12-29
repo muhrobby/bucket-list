@@ -55,7 +55,7 @@ import {
 const PAGE_SIZE = 50
 const POLL_INTERVAL_MS = 1_000
 const POLL_MAX_BACKOFF_MS = 8_000
-const XLSX_EXTENSION = ".xlsx"
+const CSV_EXTENSION = ".csv"
 
 type UploadState =
   | { kind: "idle" }
@@ -294,9 +294,9 @@ export default function SourceImportPanel() {
 
   const runPreview = useCallback(async () => {
     if (!file) return
-    if (!file.name.toLowerCase().endsWith(XLSX_EXTENSION) && !file.name.toLowerCase().endsWith(".csv")) {
+    if (!file.name.toLowerCase().endsWith(CSV_EXTENSION)) {
       setPreviewError(
-        new SessionError("INVALID_REQUEST", 400, "Pilih file berformat .xlsx atau .csv.")
+        new SessionError("INVALID_REQUEST", 400, "Pilih file berformat .csv UTF-8.")
       )
       return
     }
@@ -581,8 +581,8 @@ export default function SourceImportPanel() {
             Upload Data Sumber
           </h1>
           <p className="text-sm text-muted-foreground">
-            Unggah file Excel data sumber, periksa preview, lalu simpan baris baru
-            ke Sheets.
+            Unggah file CSV UTF-8 data sumber, periksa preview, lalu simpan baris
+            baru ke Sheets.
           </p>
         </div>
         <Button
@@ -601,18 +601,18 @@ export default function SourceImportPanel() {
         <CardHeader>
           <CardTitle>Pilih File</CardTitle>
           <CardDescription>
-            File .xlsx atau .csv dengan 12 kolom sumber. Ganti file untuk membatalkan
+            File .csv UTF-8 dengan 12 kolom sumber. Ganti file untuk membatalkan
             preview sebelumnya.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <FieldGroup className="grid grid-cols-1 gap-3 sm:max-w-md">
             <Field>
-              <FieldLabel htmlFor="source-import-file">File Excel atau CSV</FieldLabel>
+              <FieldLabel htmlFor="source-import-file">File CSV UTF-8</FieldLabel>
               <Input
                 id="source-import-file"
                 type="file"
-                accept=".xlsx,.csv"
+                accept=".csv,text/csv"
                 disabled={busy}
                 onChange={(event) => handleSelectFile(event.target.files?.[0] ?? null)}
               />

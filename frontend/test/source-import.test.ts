@@ -24,8 +24,7 @@ import {
 const token = "a".repeat(43)
 const baseUrl = "https://api.example.invalid/api/v1"
 const previewId = "7d1c1f0b-1111-4222-8333-944455556677"
-const XLSX_MIME =
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+const CSV_MIME = "text/csv; charset=utf-8"
 
 function makeMemoryStorage() {
   const map = new Map<string, string>()
@@ -472,10 +471,10 @@ function resetXhr() {
 
 const xhrImpl = FakeXhr as unknown as SourceUploadRequestFactory
 
-test("sourceImportPreview mengirim Bearer + MIME XLSX dan progres byte dari event", async () => {
+test("sourceImportPreview mengirim Bearer + MIME CSV dan progres byte dari event", async () => {
   resetXhr()
   const client = createSessionClient({ baseUrl, storage: withToken(), xhrImpl })
-  const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: XLSX_MIME })
+  const file = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "text/csv" })
   const percents: number[] = []
 
   const pending = client.sourceImportPreview(file, (percent) => percents.push(percent))
@@ -484,7 +483,7 @@ test("sourceImportPreview mengirim Bearer + MIME XLSX dan progres byte dari even
   assert.equal(xhr.opened?.url, `${baseUrl}/source-import/preview`)
   assert.equal(xhr.opened?.url.includes(token), false)
   assert.equal(xhr.headers.Authorization, `Bearer ${token}`)
-  assert.equal(xhr.headers["Content-Type"], XLSX_MIME)
+  assert.equal(xhr.headers["Content-Type"], CSV_MIME)
   assert.equal(xhr.sent, file)
 
   xhr.emitProgress(2, 4)
@@ -499,7 +498,7 @@ test("sourceImportPreview mengirim Bearer + MIME XLSX dan progres byte dari even
 test("sourceImportPreview tidak memanggil progres saat lengthComputable false", async () => {
   resetXhr()
   const client = createSessionClient({ baseUrl, storage: withToken(), xhrImpl })
-  const file = new Blob([new Uint8Array([1])], { type: XLSX_MIME })
+  const file = new Blob([new Uint8Array([1])], { type: "text/csv" })
   const percents: number[] = []
 
   const pending = client.sourceImportPreview(file, (percent) => percents.push(percent))
@@ -515,7 +514,7 @@ test("sourceImportPreview tidak memanggil progres saat lengthComputable false", 
 test("sourceImportPreview memetakan error envelope dan status ke SessionError", async () => {
   resetXhr()
   const client = createSessionClient({ baseUrl, storage: withToken(), xhrImpl })
-  const file = new Blob([new Uint8Array([1])], { type: XLSX_MIME })
+  const file = new Blob([new Uint8Array([1])], { type: "text/csv" })
 
   const pending = client.sourceImportPreview(file, () => {})
   FakeXhr.instances[0].respond(422, {
@@ -628,7 +627,7 @@ test("sourceImportPreview abort dari signal menolak dengan AbortError", async ()
   resetXhr()
   const client = createSessionClient({ baseUrl, storage: withToken(), xhrImpl })
   const controller = new AbortController()
-  const file = new Blob([new Uint8Array([1])], { type: XLSX_MIME })
+  const file = new Blob([new Uint8Array([1])], { type: "text/csv" })
 
   const pending = client.sourceImportPreview(file, () => {}, controller.signal)
   controller.abort()
@@ -641,7 +640,7 @@ test("sourceImportPreview gagal jaringan menjadi NETWORK_ERROR", async () => {
   resetXhr()
   const client = createSessionClient({ baseUrl, storage: withToken(), xhrImpl })
   const pending = client.sourceImportPreview(
-    new Blob([new Uint8Array([1])], { type: XLSX_MIME }),
+    new Blob([new Uint8Array([1])], { type: "text/csv" }),
     () => {}
   )
   FakeXhr.instances[0].failNetwork()
@@ -666,7 +665,7 @@ test("timeout upload menolak TIMEOUT, bukan AbortError", async () => {
   // The fake XHR fires its abort listener synchronously, so settling TIMEOUT first
   // is the only way the timeout can win the race.
   await assert.rejects(
-    client.sourceImportPreview(new Blob([new Uint8Array([1])], { type: XLSX_MIME }), () => {}),
+    client.sourceImportPreview(new Blob([new Uint8Array([1])], { type: "text/csv" }), () => {}),
     (error: unknown) => {
       assert.ok(error instanceof SessionError)
       assert.equal(error.name, "SessionError")
@@ -690,7 +689,7 @@ test("timeout upload tidak memanggil progres setelah settle", async () => {
 
   await assert.rejects(
     client.sourceImportPreview(
-      new Blob([new Uint8Array([1])], { type: XLSX_MIME }),
+      new Blob([new Uint8Array([1])], { type: "text/csv" }),
       (percent) => percents.push(percent)
     ),
     { code: "TIMEOUT" }
@@ -710,7 +709,7 @@ test("abort signal tetap menang atas timeout saat sinyal dibatalkan lebih dulu",
   })
   const controller = new AbortController()
   const pending = client.sourceImportPreview(
-    new Blob([new Uint8Array([1])], { type: XLSX_MIME }),
+    new Blob([new Uint8Array([1])], { type: "text/csv" }),
     () => {},
     controller.signal
   )
