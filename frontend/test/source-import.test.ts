@@ -21,7 +21,8 @@ import {
   type SourceUploadRequestFactory,
 } from "../src/auth/session.ts"
 
-const token = "a".repeat(43)
+const token =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1LWEiLCJuaWsiOiIwMDEyMyJ9.signature_a_0123456789abcdef"
 const baseUrl = "https://api.example.invalid/api/v1"
 const previewId = "7d1c1f0b-1111-4222-8333-944455556677"
 const CSV_MIME = "text/csv; charset=utf-8"

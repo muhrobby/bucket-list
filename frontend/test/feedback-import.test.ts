@@ -17,7 +17,8 @@ import {
   type DownloadPort,
 } from "../src/feedback/import-api.ts"
 
-const token = "a".repeat(43)
+const token =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1LWEiLCJuaWsiOiIwMDEyMyJ9.signature_a_0123456789abcdef"
 const now = () => 1_800_000_000_000
 const baseUrl = "https://api.example.invalid/api/v1"
 const XLSX_MIME =

@@ -96,7 +96,7 @@ export class SessionError extends Error {
 }
 
 const TOKEN_STORAGE_KEY = "bucket-list:v1:token"
-const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 const DEFAULT_TIMEOUT_MS = 15_000
 const FEEDBACK_FILE_TIMEOUT_MS = 60_000
 const SOURCE_UPLOAD_TIMEOUT_MS = 120_000

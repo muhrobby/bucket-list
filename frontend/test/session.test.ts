@@ -10,8 +10,10 @@ const user = {
   storeCode: "A492",
   storeName: "Toko A",
 }
-const token = "a".repeat(43)
-const tokenB = "b".repeat(43)
+const token =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1LWEiLCJuaWsiOiIwMDEyMyJ9.signature_a_0123456789abcdef"
+const tokenB =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1LWIiLCJuaWsiOiIwMDEyNCJ9.signature_b_0123456789abcdef"
 const expiresAt = 1_800_000_060_000
 const now = () => 1_800_000_000_000
 const baseUrl = "https://api.example.invalid/api/v1"
