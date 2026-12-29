@@ -1,0 +1,52 @@
+services:
+  bucket-redis:
+    image: redis:8.6-alpine
+    container_name: bucket-redis
+    restart: unless-stopped
+    mem_limit: 1g
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          exec redis-server --appendonly yes --maxmemory 640mb --maxmemory-policy noeviction --requirepass "$$REDIS_PASSWORD"
+        else
+          exec redis-server --appendonly yes --maxmemory 640mb --maxmemory-policy noeviction
+        fi
+    volumes:
+      - bucket_redis_data:/data
+    networks:
+      - default
+
+  bucket-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: bucket-backend
+    restart: unless-stopped
+    mem_limit: 768m
+    env_file:
+      - .env
+    environment:
+      GOMEMLIMIT: "576MiB"
+    depends_on:
+      - bucket-redis
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-18084}:8080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - default
+      - dokploy-network
+
+networks:
+  default: {}
+  dokploy-network:
+    external: true
+
+volumes:
+  bucket_redis_data:

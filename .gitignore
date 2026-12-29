@@ -34,6 +34,9 @@ serviceAccount*.json
 *.jks
 *.keystore
 
+# Binary Go lokal
+backend/bucket-api
+
 # Folder secret lokal
 credentials/
 secrets/
