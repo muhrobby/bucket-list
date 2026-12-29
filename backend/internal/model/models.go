@@ -188,7 +188,7 @@ type ArticleSummary struct {
 	SKUName         string `json:"skuName"`
 	Batch           string `json:"batch"`
 	Status          string `json:"status"`
-	TotalQty        string `json:"totalQty"`
+	TotalQty        string `json:"totalQtyIncomplete"`
 	InvoiceCount    int    `json:"invoiceCount"`
 	OccurrenceCount int    `json:"occurrenceCount"`
 }
@@ -219,25 +219,26 @@ type FeedbackOption struct {
 }
 
 type FeedbackOptionsSnapshot struct {
-	TPSlocs   []FeedbackOption `json:"tpSlocs"`
-	Reasons   []FeedbackOption `json:"reasons"`
-	FetchedAt string           `json:"fetchedAt"`
+	TPSlocs          []FeedbackOption `json:"tpSlocs"`
+	Reasons          []FeedbackOption `json:"reasons"`
+	FetchedAt        string           `json:"fetchedAt"`
+	BusinessTimezone string           `json:"businessTimezone"`
 }
 
 type FeedbackView struct {
 	ID               string `json:"id"`
-	Batch            string `json:"batch"`
+	Batch            string `json:"batch,omitempty"`
 	WorkStatus       string `json:"workStatus"`
-	Store            string `json:"store"`
-	Invoice          string `json:"invoice"`
-	SKU              string `json:"sku"`
-	SKUName          string `json:"skuName"`
-	QtyIncomplete    string `json:"qtyIncomplete"`
-	Reason           string `json:"reason"`
+	Store            string `json:"store,omitempty"`
+	Invoice          string `json:"invoice,omitempty"`
+	SKU              string `json:"sku,omitempty"`
+	SKUName          string `json:"skuName,omitempty"`
+	QtyIncomplete    string `json:"qtyIncomplete,omitempty"`
+	Reason           string `json:"reason,omitempty"`
 	TPSloc           string `json:"tpSloc"`
 	QtyTP            string `json:"qtyTp"`
 	ArticleDocument  string `json:"articleDocument"`
-	NotTPReason      string `json:"notTpReason"`
+	NotTPReason      string `json:"reasonNotTp"`
 	Receipt          string `json:"receipt"`
 	PreviousDest     string `json:"previousDestination"`
 	PreviousDocument string `json:"previousDocument"`
@@ -286,83 +287,107 @@ type ProgressivePreviewArticle struct {
 type ProgressivePreview struct {
 	State             string                      `json:"state"`
 	PreviewID         string                      `json:"previewId"`
-	ExportID          string                      `json:"exportId"`
-	ExpiresAt         string                      `json:"expiresAt"`
-	RecoveryExpiresAt string                      `json:"recoveryExpiresAt"`
-	Counts            ProgressiveRoundCounts      `json:"counts"`
+	ExpiresAt         int64                       `json:"expiresAt"`
+	RecoveryExpiresAt int64                       `json:"recoveryExpiresAt"`
+	ArticleCount      int                         `json:"articleCount"`
+	ReadyCount        int                         `json:"readyCount"`
+	BlankCount        int                         `json:"blankCount"`
+	InvalidCount      int                         `json:"invalidCount"`
+	DeferredCount     int                         `json:"deferredCount"`
+	SkippedCount      int                         `json:"skippedCount"`
+	OperatorCount     int                         `json:"operatorCount"`
+	RemainingCount    int                         `json:"remainingCount"`
 	Articles          []ProgressivePreviewArticle `json:"articles"`
 }
 
 type ProgressiveNoWrite struct {
-	State             string                 `json:"state"`
-	ExportID          string                 `json:"exportId"`
-	CorrectionID      *string                `json:"correctionId"`
-	RecoveryExpiresAt string                 `json:"recoveryExpiresAt"`
-	Counts            ProgressiveRoundCounts `json:"counts"`
+	State          string  `json:"state"`
+	CorrectionID   *string `json:"correctionId"`
+	ArticleCount   int     `json:"articleCount"`
+	ReadyCount     int     `json:"readyCount"`
+	BlankCount     int     `json:"blankCount"`
+	InvalidCount   int     `json:"invalidCount"`
+	DeferredCount  int     `json:"deferredCount"`
+	SkippedCount   int     `json:"skippedCount"`
+	OperatorCount  int     `json:"operatorCount"`
+	RemainingCount int     `json:"remainingCount"`
 }
 
 type ProgressiveCommitted struct {
-	State             string                 `json:"state"`
-	PreviewID         string                 `json:"previewId"`
-	ExportID          string                 `json:"exportId"`
-	CorrectionID      *string                `json:"correctionId"`
-	CommittedCount    int                    `json:"committedCount"`
-	RecoveryExpiresAt string                 `json:"recoveryExpiresAt"`
-	Counts            ProgressiveRoundCounts `json:"counts"`
+	State            string  `json:"state"`
+	PreviewID        string  `json:"previewId"`
+	CorrectionID     *string `json:"correctionId"`
+	CommittedCount   int     `json:"committedCount"`
+	FetchedAt        string  `json:"fetchedAt"`
+	BusinessTimezone string  `json:"businessTimezone"`
+	ArticleCount     int     `json:"articleCount"`
+	ReadyCount       int     `json:"readyCount"`
+	BlankCount       int     `json:"blankCount"`
+	InvalidCount     int     `json:"invalidCount"`
+	DeferredCount    int     `json:"deferredCount"`
+	SkippedCount     int     `json:"skippedCount"`
+	OperatorCount    int     `json:"operatorCount"`
+	RemainingCount   int     `json:"remainingCount"`
 }
 
 type ProgressiveStatus struct {
-	State             string                 `json:"state"`
-	PreviewID         string                 `json:"previewId"`
-	ExportID          string                 `json:"exportId"`
-	CorrectionID      *string                `json:"correctionId"`
-	ArticleCount      int                    `json:"articleCount"`
-	CommittedCount    int                    `json:"committedCount"`
-	RecoveryExpiresAt string                 `json:"recoveryExpiresAt"`
-	Counts            ProgressiveRoundCounts `json:"counts"`
+	State            string  `json:"state"`
+	PreviewID        string  `json:"previewId"`
+	CorrectionID     *string `json:"correctionId,omitempty"`
+	CommittedCount   int     `json:"committedCount,omitempty"`
+	FetchedAt        string  `json:"fetchedAt,omitempty"`
+	BusinessTimezone string  `json:"businessTimezone,omitempty"`
+	ArticleCount     int     `json:"articleCount,omitempty"`
+	ReadyCount       int     `json:"readyCount,omitempty"`
+	BlankCount       int     `json:"blankCount,omitempty"`
+	InvalidCount     int     `json:"invalidCount,omitempty"`
+	DeferredCount    int     `json:"deferredCount,omitempty"`
+	SkippedCount     int     `json:"skippedCount,omitempty"`
+	OperatorCount    int     `json:"operatorCount,omitempty"`
+	RemainingCount   int     `json:"remainingCount,omitempty"`
 }
 
 // --- Admin Source Import (CSV-Only) ---
 
 type SourceRowIssue struct {
-	Column  string `json:"column"`
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	RowNumber *int   `json:"rowNumber"`
+	Column    string `json:"column"`
+	Code      string `json:"code"`
+	Reason    string `json:"reason"`
 }
 
 type ParsedSourceRow struct {
-	RowNumber int              `json:"rowNumber"`
-	Values    [12]string       `json:"values"`
-	KeyD      string           `json:"keyD"`
-	Status    string           `json:"status"`
-	Issues    []SourceRowIssue `json:"issues"`
+	RowNumber      int              `json:"rowNumber"`
+	Values         [12]string       `json:"values"`
+	Issues         []SourceRowIssue `json:"issues"`
+	Classification string           `json:"classification"`
+	Reason         string           `json:"reason"`
+	KeyD           string           `json:"keyD,omitempty"`
+	Batch          *string          `json:"batch,omitempty"`
 }
 
 type SourceHistoryIssue struct {
-	RowIndex int    `json:"rowIndex"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
+	RowNumber *int   `json:"rowNumber"`
+	Code      string `json:"code"`
+	Reason    string `json:"reason"`
 }
 
 type SourcePreview struct {
-	PreviewID     string               `json:"previewId"`
-	ExpiresAt     string               `json:"expiresAt"`
+	Total         int                  `json:"total"`
+	Fresh         int                  `json:"fresh"`
+	Duplicate     int                  `json:"duplicate"`
+	Invalid       int                  `json:"invalid"`
 	CanConfirm    bool                 `json:"canConfirm"`
-	TotalRows     int                  `json:"totalRows"`
-	NewCount      int                  `json:"newCount"`
-	ExistingCount int                  `json:"existingCount"`
-	ConflictCount int                  `json:"conflictCount"`
-	InvalidCount  int                  `json:"invalidCount"`
 	HistoryIssues []SourceHistoryIssue `json:"historyIssues"`
 	Rows          []ParsedSourceRow    `json:"rows"`
+	PreviewID     string               `json:"previewId"`
+	Batch         string               `json:"batch"`
 }
 
 type SourceReceipt struct {
-	PreviewID     string `json:"previewId"`
-	State         string `json:"state"`
-	CommittedAt   string `json:"committedAt"`
-	AppendedCount int    `json:"appendedCount"`
-	ExistingCount int    `json:"existingCount"`
+	Inserted int    `json:"inserted"`
+	Skipped  int    `json:"skipped"`
+	Batch    string `json:"batch"`
 }
 
 type SourceStatus struct {

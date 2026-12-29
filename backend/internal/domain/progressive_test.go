@@ -182,7 +182,7 @@ func TestProgressiveValidateConfirmCorrectionAndStatus(t *testing.T) {
 	if err != nil || noWriteOut.NoWrite == nil {
 		t.Fatalf("expected NO_WRITE, got out=%+v err=%v", noWriteOut, err)
 	}
-	if noWriteOut.NoWrite.Counts.BlankCount != 150 || noWriteOut.NoWrite.CorrectionID == nil {
+	if noWriteOut.NoWrite.BlankCount != 150 || noWriteOut.NoWrite.CorrectionID == nil {
 		t.Fatalf("unexpected NO_WRITE counts: %+v", noWriteOut.NoWrite)
 	}
 
@@ -199,12 +199,12 @@ func TestProgressiveValidateConfirmCorrectionAndStatus(t *testing.T) {
 	if err != nil || out.Preview == nil {
 		t.Fatalf("expected PREVIEW, got out=%+v err=%v", out, err)
 	}
-	c := out.Preview.Counts
-	if c.ReadyCount != 100 || c.DeferredCount != 20 || c.BlankCount != 30 || c.RemainingCount != 50 {
-		t.Fatalf("unexpected preview counts: %+v", c)
+	p := out.Preview
+	if p.ReadyCount != 100 || p.DeferredCount != 20 || p.BlankCount != 30 || p.RemainingCount != 50 {
+		t.Fatalf("unexpected preview counts: %+v", p)
 	}
-	if c.ArticleCount != c.ReadyCount+c.BlankCount+c.InvalidCount+c.DeferredCount+c.SkippedCount {
-		t.Fatalf("count invariant broken: %+v", c)
+	if p.ArticleCount != p.ReadyCount+p.BlankCount+p.InvalidCount+p.DeferredCount+p.SkippedCount {
+		t.Fatalf("count invariant broken: %+v", p)
 	}
 
 	// Status before confirm -> NOT_COMMITTED

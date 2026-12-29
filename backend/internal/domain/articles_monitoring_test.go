@@ -283,7 +283,7 @@ func TestMonitoringService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Summary error: %v", err)
 	}
-	if sum.Batch != "Batch : 24-11-2026" || len(sum.Stores) != 2 {
+	if sum.ActiveBatch == nil || *sum.ActiveBatch != "Batch : 24-11-2026" || len(sum.Stores) != 2 {
 		t.Fatalf("unexpected monitoring summary: %+v", sum)
 	}
 

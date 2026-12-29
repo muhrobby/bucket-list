@@ -51,7 +51,7 @@ func (h *FeedbackHandler) Read(c fiber.Ctx) error {
 	if !ok {
 		return SendError(c, model.Fault("SESSION_INVALID"))
 	}
-	res, err := h.svc.Read(c.Context(), p, c.Params("id"))
+	res, err := h.svc.Read(c.Context(), p, pathParamID(c))
 	if err != nil {
 		return SendError(c, err)
 	}
@@ -63,7 +63,7 @@ func (h *FeedbackHandler) Submit(c fiber.Ctx) error {
 	if !ok {
 		return SendError(c, model.Fault("SESSION_INVALID"))
 	}
-	id := c.Params("id")
+	id := pathParamID(c)
 	if err := domain.ValidateArticleID(id); err != nil {
 		return SendError(c, err)
 	}

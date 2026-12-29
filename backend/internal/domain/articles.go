@@ -33,20 +33,22 @@ type ArticleQuery struct {
 }
 
 type ArticleListResult struct {
-	Items        []model.ArticleSummary `json:"items"`
-	Batches      []string               `json:"batches"`
-	StoreSummary model.StoreSummary     `json:"storeSummary"`
-	Total        int                    `json:"total"`
-	Page         int                    `json:"page"`
-	PageSize     int                    `json:"pageSize"`
-	FetchedAt    string                 `json:"fetchedAt"`
+	Items            []model.ArticleSummary `json:"items"`
+	Batches          []string               `json:"batches"`
+	StoreSummary     model.StoreSummary     `json:"storeSummary"`
+	Total            int                    `json:"total"`
+	Page             int                    `json:"page"`
+	PageSize         int                    `json:"pageSize"`
+	FetchedAt        string                 `json:"fetchedAt"`
+	BusinessTimezone string                 `json:"businessTimezone"`
 }
 
 type ArticleDetailResult struct {
-	Article       model.ArticleSummary `json:"article"`
-	Lines         []model.ArticleLine  `json:"lines"`
-	SourceVersion string               `json:"sourceVersion"`
-	FetchedAt     string               `json:"fetchedAt"`
+	Article          model.ArticleSummary `json:"article"`
+	Lines            []model.ArticleLine  `json:"lines"`
+	SourceVersion    string               `json:"sourceVersion"`
+	FetchedAt        string               `json:"fetchedAt"`
+	BusinessTimezone string               `json:"businessTimezone"`
 }
 
 func ValidateArticleID(id string) error {
@@ -282,13 +284,14 @@ func (s *ArticleService) List(ctx context.Context, principal model.Principal, q 
 	}
 
 	return &ArticleListResult{
-		Items:        items,
-		Batches:      batches,
-		StoreSummary: summary,
-		Total:        total,
-		Page:         q.Page,
-		PageSize:     q.PageSize,
-		FetchedAt:    snap.FetchedAt,
+		Items:            items,
+		Batches:          batches,
+		StoreSummary:     summary,
+		Total:            total,
+		Page:             q.Page,
+		PageSize:         q.PageSize,
+		FetchedAt:        snap.FetchedAt,
+		BusinessTimezone: s.loader.cfg.BusinessTimezone,
 	}, nil
 }
 
@@ -303,10 +306,11 @@ func (s *ArticleService) Detail(ctx context.Context, principal model.Principal, 
 	for _, g := range BuildStoreGroups(snap, principal.StoreCode) {
 		if g.ID == id {
 			return &ArticleDetailResult{
-				Article:       ToArticleSummary(g),
-				Lines:         ToArticleLines(g.Rows),
-				SourceVersion: g.SourceVersion,
-				FetchedAt:     snap.FetchedAt,
+				Article:          ToArticleSummary(g),
+				Lines:            ToArticleLines(g.Rows),
+				SourceVersion:    g.SourceVersion,
+				FetchedAt:        snap.FetchedAt,
+				BusinessTimezone: s.loader.cfg.BusinessTimezone,
 			}, nil
 		}
 	}

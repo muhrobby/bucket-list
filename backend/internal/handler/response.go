@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"mime"
+	"net/url"
 	"strings"
 
 	"bucket-list/backend/internal/model"
@@ -94,6 +95,15 @@ func DecodeStrictJSON(raw []byte, dst any, expectedKeys []string) error {
 		}
 	}
 	return nil
+}
+
+func pathParamID(c fiber.Ctx) string {
+	raw := c.Params("id")
+	decoded, err := url.PathUnescape(raw)
+	if err != nil {
+		return raw
+	}
+	return decoded
 }
 
 func queryParamsMap(c fiber.Ctx) map[string]string {

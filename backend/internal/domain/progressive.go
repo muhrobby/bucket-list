@@ -519,11 +519,16 @@ func (s *ProgressiveFeedbackService) ValidateAll(ctx context.Context, principal 
 		}
 		return &ProgressiveValidateOutcome{
 			NoWrite: &model.ProgressiveNoWrite{
-				State:             "NO_WRITE",
-				ExportID:          exp.ExportID,
-				CorrectionID:      corrIDPtr,
-				RecoveryExpiresAt: exp.ExpiresAt,
-				Counts:            counts,
+				State:          "NO_WRITE",
+				CorrectionID:   corrIDPtr,
+				ArticleCount:   counts.ArticleCount,
+				ReadyCount:     counts.ReadyCount,
+				BlankCount:     counts.BlankCount,
+				InvalidCount:   counts.InvalidCount,
+				DeferredCount:  counts.DeferredCount,
+				SkippedCount:   counts.SkippedCount,
+				OperatorCount:  counts.OperatorCount,
+				RemainingCount: counts.RemainingCount,
 			},
 		}, nil
 	}
@@ -576,10 +581,16 @@ func (s *ProgressiveFeedbackService) ValidateAll(ctx context.Context, principal 
 		Preview: &model.ProgressivePreview{
 			State:             "PREVIEW",
 			PreviewID:         previewID,
-			ExportID:          exp.ExportID,
-			ExpiresAt:         rec.ExpiresAt,
-			RecoveryExpiresAt: exp.ExpiresAt,
-			Counts:            counts,
+			ExpiresAt:         prevExpires.UnixMilli(),
+			RecoveryExpiresAt: expTime.UnixMilli(),
+			ArticleCount:      counts.ArticleCount,
+			ReadyCount:        counts.ReadyCount,
+			BlankCount:        counts.BlankCount,
+			InvalidCount:      counts.InvalidCount,
+			DeferredCount:     counts.DeferredCount,
+			SkippedCount:      counts.SkippedCount,
+			OperatorCount:     counts.OperatorCount,
+			RemainingCount:    counts.RemainingCount,
 			Articles:          previewArticles,
 		},
 	}, nil
@@ -712,13 +723,20 @@ func (s *ProgressiveFeedbackService) ConfirmRound(ctx context.Context, principal
 	}
 
 	return &model.ProgressiveCommitted{
-		State:             "COMMITTED",
-		PreviewID:         previewID,
-		ExportID:          rec.ExportID,
-		CorrectionID:      rec.CorrectionID,
-		CommittedCount:    len(res.Feedbacks),
-		RecoveryExpiresAt: rec.RecoveryExpiresAt,
-		Counts:            rec.Counts,
+		State:            "COMMITTED",
+		PreviewID:        previewID,
+		CorrectionID:     rec.CorrectionID,
+		CommittedCount:   len(res.Feedbacks),
+		FetchedAt:        s.now().UTC().Format(time.RFC3339),
+		BusinessTimezone: s.cfg.BusinessTimezone,
+		ArticleCount:     rec.Counts.ArticleCount,
+		ReadyCount:       rec.Counts.ReadyCount,
+		BlankCount:       rec.Counts.BlankCount,
+		InvalidCount:     rec.Counts.InvalidCount,
+		DeferredCount:    rec.Counts.DeferredCount,
+		SkippedCount:     rec.Counts.SkippedCount,
+		OperatorCount:    rec.Counts.OperatorCount,
+		RemainingCount:   rec.Counts.RemainingCount,
 	}, nil
 }
 
@@ -742,15 +760,27 @@ func (s *ProgressiveFeedbackService) RoundStatus(ctx context.Context, principal 
 		return nil, err
 	}
 
+	if insp.State == "COMMITTED" {
+		return &model.ProgressiveStatus{
+			State:            "COMMITTED",
+			PreviewID:        previewID,
+			CorrectionID:     rec.CorrectionID,
+			CommittedCount:   insp.CommittedCount,
+			FetchedAt:        s.now().UTC().Format(time.RFC3339),
+			BusinessTimezone: s.cfg.BusinessTimezone,
+			ArticleCount:     rec.Counts.ArticleCount,
+			ReadyCount:       rec.Counts.ReadyCount,
+			BlankCount:       rec.Counts.BlankCount,
+			InvalidCount:     rec.Counts.InvalidCount,
+			DeferredCount:    rec.Counts.DeferredCount,
+			SkippedCount:     rec.Counts.SkippedCount,
+			OperatorCount:    rec.Counts.OperatorCount,
+			RemainingCount:   rec.Counts.RemainingCount,
+		}, nil
+	}
 	return &model.ProgressiveStatus{
-		State:             insp.State,
-		PreviewID:         previewID,
-		ExportID:          rec.ExportID,
-		CorrectionID:      rec.CorrectionID,
-		ArticleCount:      rec.Counts.ArticleCount,
-		CommittedCount:    insp.CommittedCount,
-		RecoveryExpiresAt: rec.RecoveryExpiresAt,
-		Counts:            rec.Counts,
+		State:     insp.State,
+		PreviewID: previewID,
 	}, nil
 }
 

@@ -250,12 +250,17 @@ func inputRowFromCells(cells []string) *model.BucketInputRow {
 }
 
 type FeedbackReadResult struct {
-	Feedback  *model.FeedbackView `json:"feedback"`
-	FetchedAt string              `json:"fetchedAt"`
+	Feedback         *model.FeedbackView `json:"feedback"`
+	ArticleStatus    string              `json:"articleStatus"`
+	FetchedAt        string              `json:"fetchedAt"`
+	BusinessTimezone string              `json:"businessTimezone"`
 }
 
 type FeedbackSubmitResult struct {
-	Feedback *model.FeedbackView `json:"feedback"`
+	Feedback         *model.FeedbackView `json:"feedback"`
+	ArticleStatus    string              `json:"articleStatus"`
+	FetchedAt        string              `json:"fetchedAt"`
+	BusinessTimezone string              `json:"businessTimezone"`
 }
 
 type FeedbackService struct {
@@ -291,8 +296,10 @@ func (s *FeedbackService) Read(ctx context.Context, principal model.Principal, i
 	for _, g := range BuildStoreGroups(snap, principal.StoreCode) {
 		if g.ID == id {
 			return &FeedbackReadResult{
-				Feedback:  ToFeedbackView(g.Feedback),
-				FetchedAt: snap.FetchedAt,
+				Feedback:         ToFeedbackView(g.Feedback),
+				ArticleStatus:    g.Status,
+				FetchedAt:        snap.FetchedAt,
+				BusinessTimezone: s.cfg.BusinessTimezone,
 			}, nil
 		}
 	}
@@ -376,5 +383,10 @@ func (s *FeedbackService) Submit(ctx context.Context, principal model.Principal,
 	}
 
 	s.bucketLoader.Invalidate(ctx)
-	return &FeedbackSubmitResult{Feedback: res.Feedback}, nil
+	return &FeedbackSubmitResult{
+		Feedback:         res.Feedback,
+		ArticleStatus:    "DONE",
+		FetchedAt:        s.now().UTC().Format(time.RFC3339),
+		BusinessTimezone: s.cfg.BusinessTimezone,
+	}, nil
 }

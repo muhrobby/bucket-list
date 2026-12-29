@@ -109,7 +109,7 @@ func TestSourceImportPreviewRedactionAndConfirm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Preview error: %v", err)
 	}
-	if !preview.CanConfirm || preview.NewCount != 1 {
+	if !preview.CanConfirm || preview.Fresh != 1 {
 		t.Fatalf("unexpected preview: %+v", preview)
 	}
 	// Total Unrealized Sales MUST be redacted in public preview response.
@@ -122,7 +122,7 @@ func TestSourceImportPreviewRedactionAndConfirm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Confirm error: %v", err)
 	}
-	if receipt.State != "COMMITTED" || receipt.AppendedCount != 1 {
+	if receipt.Inserted != 1 || receipt.Batch == "" {
 		t.Fatalf("unexpected receipt: %+v", receipt)
 	}
 	if len(adapter.appended) != 1 || len(adapter.appended[0]) != 20 {

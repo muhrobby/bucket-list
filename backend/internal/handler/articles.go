@@ -37,7 +37,7 @@ func (h *ArticlesHandler) Detail(c fiber.Ctx) error {
 	if !ok {
 		return SendError(c, model.Fault("SESSION_INVALID"))
 	}
-	res, err := h.svc.Detail(c.Context(), p, c.Params("id"))
+	res, err := h.svc.Detail(c.Context(), p, pathParamID(c))
 	if err != nil {
 		return SendError(c, err)
 	}

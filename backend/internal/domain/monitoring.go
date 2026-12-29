@@ -28,27 +28,28 @@ type MonitoringStoreProgress struct {
 }
 
 type MonitoringSummaryResult struct {
-	Batches   []string                  `json:"batches"`
-	Batch     string                    `json:"batch"`
-	Stores    []MonitoringStoreProgress `json:"stores"`
-	FetchedAt string                    `json:"fetchedAt"`
+	Batches          []string                  `json:"batches"`
+	ActiveBatch      *string                   `json:"activeBatch"`
+	Stores           []MonitoringStoreProgress `json:"stores"`
+	FetchedAt        string                    `json:"fetchedAt"`
+	BusinessTimezone string                    `json:"businessTimezone"`
 }
 
 type MonitoringListResult struct {
-	Items     []model.ArticleSummary `json:"items"`
-	Total     int                    `json:"total"`
-	Page      int                    `json:"page"`
-	PageSize  int                    `json:"pageSize"`
-	Batch     string                 `json:"batch"`
-	StoreCode string                 `json:"storeCode"`
-	FetchedAt string                 `json:"fetchedAt"`
+	Items            []model.ArticleSummary `json:"items"`
+	Total            int                    `json:"total"`
+	Page             int                    `json:"page"`
+	PageSize         int                    `json:"pageSize"`
+	FetchedAt        string                 `json:"fetchedAt"`
+	BusinessTimezone string                 `json:"businessTimezone"`
 }
 
 type MonitoringDetailResult struct {
-	Article   model.ArticleSummary `json:"article"`
-	Lines     []model.ArticleLine  `json:"lines"`
-	Feedback  *model.FeedbackView  `json:"feedback"`
-	FetchedAt string               `json:"fetchedAt"`
+	Article          model.ArticleSummary `json:"article"`
+	Lines            []model.ArticleLine  `json:"lines"`
+	Feedback         *model.FeedbackView  `json:"feedback"`
+	FetchedAt        string               `json:"fetchedAt"`
+	BusinessTimezone string               `json:"businessTimezone"`
 }
 
 func ParseMonitoringQuery(kind string, params map[string]string) (MonitoringQuery, error) {
@@ -168,11 +169,18 @@ func (s *MonitoringService) Summary(ctx context.Context, q MonitoringQuery) (*Mo
 	}
 	sort.Slice(stores, func(i, j int) bool { return stores[i].StoreCode < stores[j].StoreCode })
 
+	var activeBatchPtr *string
+	if activeBatch != "" {
+		b := activeBatch
+		activeBatchPtr = &b
+	}
+
 	return &MonitoringSummaryResult{
-		Batches:   batches,
-		Batch:     activeBatch,
-		Stores:    stores,
-		FetchedAt: snap.FetchedAt,
+		Batches:          batches,
+		ActiveBatch:      activeBatchPtr,
+		Stores:           stores,
+		FetchedAt:        snap.FetchedAt,
+		BusinessTimezone: s.loader.cfg.BusinessTimezone,
 	}, nil
 }
 
@@ -216,13 +224,12 @@ func (s *MonitoringService) List(ctx context.Context, q MonitoringQuery) (*Monit
 	}
 
 	return &MonitoringListResult{
-		Items:     items,
-		Total:     total,
-		Page:      q.Page,
-		PageSize:  q.PageSize,
-		Batch:     q.Batch,
-		StoreCode: q.StoreCode,
-		FetchedAt: snap.FetchedAt,
+		Items:            items,
+		Total:            total,
+		Page:             q.Page,
+		PageSize:         q.PageSize,
+		FetchedAt:        snap.FetchedAt,
+		BusinessTimezone: s.loader.cfg.BusinessTimezone,
 	}, nil
 }
 
@@ -237,10 +244,11 @@ func (s *MonitoringService) Detail(ctx context.Context, q MonitoringQuery, id st
 	for _, g := range BuildMonitoringGroups(snap) {
 		if g.ID == id && g.Batch == q.Batch && g.StoreCode == q.StoreCode {
 			return &MonitoringDetailResult{
-				Article:   ToArticleSummary(g),
-				Lines:     ToArticleLines(g.Rows),
-				Feedback:  ToFeedbackView(g.Feedback),
-				FetchedAt: snap.FetchedAt,
+				Article:          ToArticleSummary(g),
+				Lines:            ToArticleLines(g.Rows),
+				Feedback:         ToFeedbackView(g.Feedback),
+				FetchedAt:        snap.FetchedAt,
+				BusinessTimezone: s.loader.cfg.BusinessTimezone,
 			}, nil
 		}
 	}

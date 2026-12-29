@@ -48,7 +48,7 @@ func (h *MonitoringHandler) Detail(c fiber.Ctx) error {
 	if err != nil {
 		return SendError(c, err)
 	}
-	res, err := h.svc.Detail(c.Context(), q, c.Params("id"))
+	res, err := h.svc.Detail(c.Context(), q, pathParamID(c))
 	if err != nil {
 		return SendError(c, err)
 	}

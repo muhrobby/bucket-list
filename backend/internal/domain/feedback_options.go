@@ -171,5 +171,6 @@ func (l *CachedOptionsLoader) LoadFresh(ctx context.Context) (*model.FeedbackOpt
 	if err != nil {
 		return nil, model.Fault("SERVICE_UNAVAILABLE")
 	}
+	opts.BusinessTimezone = l.cfg.BusinessTimezone
 	return opts, nil
 }

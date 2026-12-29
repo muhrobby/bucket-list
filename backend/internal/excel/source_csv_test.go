@@ -21,8 +21,8 @@ func TestReadSourceCSVValidAndLeadingZeros(t *testing.T) {
 		t.Fatalf("expected 1 row, got %d", len(rows))
 	}
 	r := rows[0]
-	if r.Status != "NEW" || len(r.Issues) != 0 {
-		t.Fatalf("expected clean NEW row, got %+v", r)
+	if r.Classification != "fresh" || len(r.Issues) != 0 {
+		t.Fatalf("expected clean fresh row, got %+v", r)
 	}
 	if r.Values[0] != "11/21/2026 09:05:00" {
 		t.Fatalf("expected normalized date, got %q", r.Values[0])
@@ -62,14 +62,14 @@ func TestReadSourceCSVRejections(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected fatal error for row issue: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Status != "INVALID" || len(rows[0].Issues) == 0 || rows[0].Issues[0].Code != "INVALID_CELL" {
+	if len(rows) != 1 || rows[0].Classification != "invalid" || len(rows[0].Issues) == 0 || rows[0].Issues[0].Code != "INVALID_CELL" {
 		t.Fatalf("expected INVALID_CELL row issue, got %+v", rows)
 	}
 
 	// Zero QTY Incomplete rejected
 	badQty := header + "\n11/21/2026 10:00:00,11/20/2026 10:00:00,BU1,Online,0012,Store 12,INV1,SKU1,Item,Kosong,100,0\n"
 	rows, err = ReadSourceCSV([]byte(badQty))
-	if err != nil || rows[0].Status != "INVALID" {
-		t.Fatalf("expected zero qty INVALID, got %+v err=%v", rows, err)
+	if err != nil || rows[0].Classification != "invalid" {
+		t.Fatalf("expected zero qty invalid, got %+v err=%v", rows, err)
 	}
 }

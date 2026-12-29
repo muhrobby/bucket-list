@@ -30,13 +30,12 @@ type HistoricalSourceRow struct {
 }
 
 type SourceClassificationResult struct {
-	Rows          []model.ParsedSourceRow
-	NewRows       []model.ParsedSourceRow
-	NewCount      int
-	ExistingCount int
-	ConflictCount int
-	InvalidCount  int
-	HistoryIssues []model.SourceHistoryIssue
+	Rows           []model.ParsedSourceRow
+	NewRows        []model.ParsedSourceRow
+	FreshCount     int
+	DuplicateCount int
+	InvalidCount   int
+	HistoryIssues  []model.SourceHistoryIssue
 }
 
 type sourcePreviewRecord struct {
@@ -44,6 +43,7 @@ type sourcePreviewRecord struct {
 	ActorID   string                  `json:"actorId"`
 	SessionID string                  `json:"sessionId"`
 	Pic       string                  `json:"pic"`
+	Batch     string                  `json:"batch"`
 	CreatedAt string                  `json:"createdAt"`
 	ExpiresAt string                  `json:"expiresAt"`
 	NewKeys   []string                `json:"newKeys"`
@@ -52,11 +52,10 @@ type sourcePreviewRecord struct {
 }
 
 type sourceCounts struct {
-	TotalRows     int `json:"totalRows"`
-	NewCount      int `json:"newCount"`
-	ExistingCount int `json:"existingCount"`
-	ConflictCount int `json:"conflictCount"`
-	InvalidCount  int `json:"invalidCount"`
+	Total     int `json:"total"`
+	Fresh     int `json:"fresh"`
+	Duplicate int `json:"duplicate"`
+	Invalid   int `json:"invalid"`
 }
 
 type sourceOperationRecord struct {
@@ -113,19 +112,21 @@ func parseHistoricalSource(dataRows [][]string) (map[string]HistoricalSourceRow,
 		return nil, 0, nil, model.Fault("SERVICE_UNAVAILABLE")
 	}
 	existing := make(map[string]HistoricalSourceRow, len(dataRows))
-	var issues []model.SourceHistoryIssue
+	issues := make([]model.SourceHistoryIssue, 0)
 	maxID := 0
 	sawBlank := false
 
 	for i := 1; i < len(dataRows); i++ {
 		raw := dataRows[i]
+		rn := i + 1
+		rowNumPtr := func() *int { v := rn; return &v }
 		id := strings.TrimSpace(cell(raw, 0))
 		if id == "" {
 			if !isEmptyRow(raw) {
 				issues = append(issues, model.SourceHistoryIssue{
-					RowIndex: i + 1,
-					Code:     "BLANK_ID",
-					Message:  fmt.Sprintf("Baris %d tidak memiliki ID pada kolom A.", i+1),
+					RowNumber: rowNumPtr(),
+					Code:      "BLANK_ID",
+					Reason:    fmt.Sprintf("Baris %d tidak memiliki ID pada kolom A.", rn),
 				})
 			} else {
 				sawBlank = true
@@ -134,9 +135,9 @@ func parseHistoricalSource(dataRows [][]string) (map[string]HistoricalSourceRow,
 		}
 		if sawBlank {
 			issues = append(issues, model.SourceHistoryIssue{
-				RowIndex: i + 1,
-				Code:     "GAP_IN_COLUMN_A",
-				Message:  fmt.Sprintf("Terdapat baris kosong sebelum ID pada baris %d kolom A.", i+1),
+				RowNumber: rowNumPtr(),
+				Code:      "GAP_IN_COLUMN_A",
+				Reason:    fmt.Sprintf("Terdapat baris kosong sebelum ID pada baris %d kolom A.", rn),
 			})
 		}
 		if n, err := strconv.Atoi(id); err == nil && n > maxID {
@@ -145,9 +146,9 @@ func parseHistoricalSource(dataRows [][]string) (map[string]HistoricalSourceRow,
 		kd := strings.TrimSpace(cell(raw, 18))
 		if kd == "" {
 			issues = append(issues, model.SourceHistoryIssue{
-				RowIndex: i + 1,
-				Code:     "BLANK_KEY_D",
-				Message:  fmt.Sprintf("Baris %d memiliki Key D kosong.", i+1),
+				RowNumber: rowNumPtr(),
+				Code:      "BLANK_KEY_D",
+				Reason:    fmt.Sprintf("Baris %d memiliki Key D kosong.", rn),
 			})
 			continue
 		}
@@ -156,7 +157,7 @@ func parseHistoricalSource(dataRows [][]string) (map[string]HistoricalSourceRow,
 			vals[c] = strings.TrimSpace(cell(raw, c+1))
 		}
 		existing[kd] = HistoricalSourceRow{
-			RowIndex: i + 1,
+			RowIndex: rn,
 			ID:       id,
 			KeyD:     kd,
 			Values:   vals,
@@ -172,7 +173,10 @@ func ClassifySourceRows(rows []model.ParsedSourceRow, existing map[string]Histor
 
 	for i, row := range rows {
 		r := row
-		if r.Status == "INVALID" {
+		if r.Issues == nil {
+			r.Issues = make([]model.SourceRowIssue, 0)
+		}
+		if r.Classification == "invalid" {
 			res.InvalidCount++
 			res.Rows[i] = r
 			continue
@@ -181,42 +185,33 @@ func ClassifySourceRows(rows []model.ParsedSourceRow, existing map[string]Histor
 		r.KeyD = kd
 
 		if prev, dup := seenInFile[kd]; dup {
+			r.Classification = "duplicate"
 			if prev == r.Values {
-				r.Status = "EXISTING"
-				res.ExistingCount++
+				r.Reason = "Key D sudah ada di dalam file"
 			} else {
-				r.Status = "CONFLICT"
-				r.Issues = append(r.Issues, model.SourceRowIssue{
-					Column:  "Key D",
-					Code:    "DUPLICATE_CONFLICT",
-					Message: "Key D duplikat di dalam file dengan nilai berbeda.",
-				})
-				res.ConflictCount++
+				r.Reason = "Key D sama, isi berbeda"
 			}
+			res.DuplicateCount++
 			res.Rows[i] = r
 			continue
 		}
 		seenInFile[kd] = r.Values
 
 		if hist, ok := existing[kd]; ok {
+			r.Classification = "duplicate"
 			if hist.Values == r.Values {
-				r.Status = "EXISTING"
-				res.ExistingCount++
+				r.Reason = "Key D sudah ada di sheet"
 			} else {
-				r.Status = "CONFLICT"
-				r.Issues = append(r.Issues, model.SourceRowIssue{
-					Column:  "Key D",
-					Code:    "HISTORY_CONFLICT",
-					Message: "Key D sudah ada di sheet dengan isi berbeda.",
-				})
-				res.ConflictCount++
+				r.Reason = "Key D sama, isi berbeda"
 			}
+			res.DuplicateCount++
 			res.Rows[i] = r
 			continue
 		}
 
-		r.Status = "NEW"
-		res.NewCount++
+		r.Classification = "fresh"
+		r.Reason = "Data baru"
+		res.FreshCount++
 		res.NewRows = append(res.NewRows, r)
 		res.Rows[i] = r
 	}
@@ -254,9 +249,11 @@ func (s *SourceImportService) Preview(ctx context.Context, principal model.Princ
 	classified := ClassifySourceRows(parsed, existing)
 	classified.HistoryIssues = histIssues
 
-	canConfirm := len(histIssues) == 0 && classified.InvalidCount == 0 && classified.ConflictCount == 0
+	canConfirm := classified.FreshCount > 0 && classified.InvalidCount == 0 && len(histIssues) == 0
 	previewID := uuid.NewString()
 	now := s.now().UTC()
+	local := now.In(s.cfg.BusinessLocation)
+	batchLabel := fmt.Sprintf("Batch : %02d-%02d-%04d", local.Day(), int(local.Month()), local.Year())
 	expiresAt := now.Add(SourcePreviewTTL)
 
 	newKeys := make([]string, len(classified.NewRows))
@@ -269,16 +266,16 @@ func (s *SourceImportService) Preview(ctx context.Context, principal model.Princ
 			ActorID:   principal.ID,
 			SessionID: principal.SessionID,
 			Pic:       principal.NIK,
+			Batch:     batchLabel,
 			CreatedAt: now.Format(time.RFC3339),
 			ExpiresAt: expiresAt.Format(time.RFC3339),
 			NewKeys:   newKeys,
 			NewRows:   classified.NewRows,
 			Counts: sourceCounts{
-				TotalRows:     len(classified.Rows),
-				NewCount:      classified.NewCount,
-				ExistingCount: classified.ExistingCount,
-				ConflictCount: classified.ConflictCount,
-				InvalidCount:  classified.InvalidCount,
+				Total:     len(classified.Rows),
+				Fresh:     classified.FreshCount,
+				Duplicate: classified.DuplicateCount,
+				Invalid:   classified.InvalidCount,
 			},
 		}
 		if err := s.store.CreateSourcePreview(ctx, previewID, rec, expiresAt); err != nil {
@@ -287,16 +284,15 @@ func (s *SourceImportService) Preview(ctx context.Context, principal model.Princ
 	}
 
 	return &model.SourcePreview{
-		PreviewID:     previewID,
-		ExpiresAt:     expiresAt.Format(time.RFC3339),
+		Total:         len(classified.Rows),
+		Fresh:         classified.FreshCount,
+		Duplicate:     classified.DuplicateCount,
+		Invalid:       classified.InvalidCount,
 		CanConfirm:    canConfirm,
-		TotalRows:     len(classified.Rows),
-		NewCount:      classified.NewCount,
-		ExistingCount: classified.ExistingCount,
-		ConflictCount: classified.ConflictCount,
-		InvalidCount:  classified.InvalidCount,
 		HistoryIssues: histIssues,
 		Rows:          redactSourceRows(classified.Rows),
+		PreviewID:     previewID,
+		Batch:         batchLabel,
 	}, nil
 }
 
@@ -333,11 +329,9 @@ func (s *SourceImportService) Confirm(ctx context.Context, principal model.Princ
 	// All duplicates -> receipt without writing.
 	if len(rec.NewRows) == 0 {
 		receipt := &model.SourceReceipt{
-			PreviewID:     previewID,
-			State:         "COMMITTED",
-			CommittedAt:   s.now().UTC().Format(time.RFC3339),
-			AppendedCount: 0,
-			ExistingCount: rec.Counts.ExistingCount,
+			Inserted: 0,
+			Skipped:  rec.Counts.Duplicate,
+			Batch:    rec.Batch,
 		}
 		_ = s.store.CreateSourceOperation(ctx, previewID, sourceOperationRecord{
 			PreviewID:      previewID,
@@ -376,7 +370,7 @@ func (s *SourceImportService) Confirm(ctx context.Context, principal model.Princ
 		return nil, model.Fault("PREVIEW_CHANGED")
 	}
 	reclassified := ClassifySourceRows(rec.NewRows, existing)
-	if reclassified.NewCount != len(rec.NewRows) || reclassified.ConflictCount > 0 || reclassified.InvalidCount > 0 {
+	if reclassified.FreshCount != len(rec.NewRows) || reclassified.DuplicateCount > 0 || reclassified.InvalidCount > 0 {
 		return nil, model.Fault("PREVIEW_CHANGED")
 	}
 
@@ -455,11 +449,9 @@ func (s *SourceImportService) Confirm(ctx context.Context, principal model.Princ
 	}
 
 	receipt := &model.SourceReceipt{
-		PreviewID:     previewID,
-		State:         "COMMITTED",
-		CommittedAt:   s.now().UTC().Format(time.RFC3339),
-		AppendedCount: len(appendRows),
-		ExistingCount: rec.Counts.ExistingCount,
+		Inserted: len(appendRows),
+		Skipped:  rec.Counts.Duplicate,
+		Batch:    batchLabel,
 	}
 	op.State = "COMMITTED"
 	op.Phase = "committed"

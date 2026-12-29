@@ -149,14 +149,17 @@ func ReadSourceCSV(raw []byte) ([]model.ParsedSourceRow, error) {
 		}
 
 		var vals [12]string
-		var issues []model.SourceRowIssue
+		issues := make([]model.SourceRowIssue, 0)
+		rn := r + 1
+		rowNumPtr := func() *int { v := rn; return &v }
 		for c := 0; c < 12; c++ {
 			v := rec[c]
 			if hasXMLControlChar(v) || len(v) > MaxSourceCellLength {
 				issues = append(issues, model.SourceRowIssue{
-					Column:  SourceHeaders[c],
-					Code:    "INVALID_CELL",
-					Message: fmt.Sprintf("Kolom %s mengandung karakter tidak valid atau terlalu panjang.", SourceHeaders[c]),
+					RowNumber: rowNumPtr(),
+					Column:    SourceHeaders[c],
+					Code:      "INVALID_CELL",
+					Reason:    fmt.Sprintf("Kolom %s mengandung karakter tidak valid atau terlalu panjang.", SourceHeaders[c]),
 				})
 			}
 			// Preserve leading zeros on Store Code (4) and SKU (7) and Invoice No (6).
@@ -168,9 +171,10 @@ func ReadSourceCSV(raw []byte) ([]model.ParsedSourceRow, error) {
 			norm, ok := normalizeSourceDate(vals[idx])
 			if !ok {
 				issues = append(issues, model.SourceRowIssue{
-					Column:  SourceHeaders[idx],
-					Code:    "INVALID_CELL",
-					Message: fmt.Sprintf("Format tanggal %s tidak valid (MM/DD/YYYY HH:mm:ss).", SourceHeaders[idx]),
+					RowNumber: rowNumPtr(),
+					Column:    SourceHeaders[idx],
+					Code:      "INVALID_CELL",
+					Reason:    fmt.Sprintf("Format tanggal %s tidak valid (MM/DD/YYYY HH:mm:ss).", SourceHeaders[idx]),
 				})
 			} else {
 				vals[idx] = norm
@@ -181,40 +185,46 @@ func ReadSourceCSV(raw []byte) ([]model.ParsedSourceRow, error) {
 		for _, idx := range []int{4, 6, 7} {
 			if vals[idx] == "" {
 				issues = append(issues, model.SourceRowIssue{
-					Column:  SourceHeaders[idx],
-					Code:    "INVALID_CELL",
-					Message: fmt.Sprintf("Kolom %s wajib diisi.", SourceHeaders[idx]),
+					RowNumber: rowNumPtr(),
+					Column:    SourceHeaders[idx],
+					Code:      "INVALID_CELL",
+					Reason:    fmt.Sprintf("Kolom %s wajib diisi.", SourceHeaders[idx]),
 				})
 			}
 		}
 
-		// Total Unrealized Sales (10): non-negative decimal (allow empty -> "0"?)
+		// Total Unrealized Sales (10): non-negative decimal (allow empty)
 		if vals[10] != "" && !nonNegDecimalRegex.MatchString(vals[10]) {
 			issues = append(issues, model.SourceRowIssue{
-				Column:  SourceHeaders[10],
-				Code:    "INVALID_CELL",
-				Message: "Total Unrealized Sales harus angka non-negatif.",
+				RowNumber: rowNumPtr(),
+				Column:    SourceHeaders[10],
+				Code:      "INVALID_CELL",
+				Reason:    "Total Unrealized Sales harus angka non-negatif.",
 			})
 		}
 
 		// QTY Incomplete (11): positive decimal required
 		if !isPositiveDecimal(vals[11]) {
 			issues = append(issues, model.SourceRowIssue{
-				Column:  SourceHeaders[11],
-				Code:    "INVALID_CELL",
-				Message: "QTY Incomplete harus angka positif.",
+				RowNumber: rowNumPtr(),
+				Column:    SourceHeaders[11],
+				Code:      "INVALID_CELL",
+				Reason:    "QTY Incomplete harus angka positif.",
 			})
 		}
 
-		status := "NEW"
+		classification := "fresh"
+		reason := ""
 		if len(issues) > 0 {
-			status = "INVALID"
+			classification = "invalid"
+			reason = issues[0].Reason
 		}
 		out = append(out, model.ParsedSourceRow{
-			RowNumber: r + 1,
-			Values:    vals,
-			Status:    status,
-			Issues:    issues,
+			RowNumber:      rn,
+			Values:         vals,
+			Issues:         issues,
+			Classification: classification,
+			Reason:         reason,
 		})
 	}
 
