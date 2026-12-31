@@ -1,5 +1,11 @@
 # Project Memory
 
+## Staging feedback dan source import (2026-12-31)
+
+- Status: `in_progress`; base `2a8cc78`; branch `fix/staging-feedback-source-import`; versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui.
+- Plan: [2026-12-31-staging-feedback-source-import.md](superpowers/plans/2026-12-31-staging-feedback-source-import.md). Status polling dimulai sebelum confirm; reservasi Redis berpotensi parsial. Akar 503 feedback belum terverifikasi dengan log/config staging.
+- Jangan hapus reservasi atau melakukan write ke Sheets staging selama investigasi.
+
 ## Rewrite Backend Go Fiber v3 & Penyelarasan Standar (2026-12-29)
 
 - Status: `completed` di branch `feat/golang-backend-rewrite-v1.0.0` (base `stg` @ `0079153`, tanpa `git worktree`). Menunggu UAT staging (Redis + Google Sheets nyata) dan persetujuan user untuk bump rilis `0.0.1` -> `1.0.0` + tag `v1.0.0`.
