@@ -2,8 +2,11 @@
 
 ## Refactor DataTable responsif (2026-12-31)
 
-- Status: `in_progress`. Task 1 completed dengan branch `fix/responsive-data-table` dari `391e7ac` pada `stg`. Versi `0.0.1`, target `1.0.0` major/tag `v1.0.0` hanya saat rilis disetujui. Catatan review lokal dipertahankan.
-- Berkas tahap awal: [plan](superpowers/plans/2026-12-31-responsive-data-table.md) dan `docs/memory.md`. Berikutnya selaraskan PRD, lalu implementasi.
+- Status: `completed`. Task 1 completed dengan branch `fix/responsive-data-table` dari `391e7ac` pada `stg`. Versi `0.0.1`, target `1.0.0` major/tag `v1.0.0` hanya saat rilis disetujui. Catatan review lokal dipertahankan.
+- Task 2 completed: `docs/prd.md` merinci perilaku tabel responsif dan header sortir; desain sistem, desain keamanan, dan AGENTS.md diperiksa.
+- Task 3 completed: `frontend/src/articles/article-list.tsx`, `frontend/src/components/ui/data-table.tsx`, dan `frontend/src/monitoring/monitoring-panel.tsx`. Toolbar berdasarkan lebar card, aksi Excel di header, Detail dapat dijangkau tanpa scroll horizontal pada tabel toko, fokus kembali ke Detail, serta sortir Belum Feedback dan Progres di ringkasan Monitoring.
+- Validasi: `npm run typecheck`, `npm run lint`, seluruh 6 skrip `test:*` (81/81), `npm run build`, dan `git diff --check` lulus. Build melaporkan peringatan chunk di atas 500 kB. Playwright dengan API tiruan lulus pada 360/768/1024/1280 px untuk toolbar aktif dan posisi Detail, fokus kembali ke Detail lewat alur keyboard, serta sortir dua arah pada kedua kolom Monitoring dengan `aria-sort`. Detektor Impeccable mengembalikan `[]`.
+- Berikutnya: pemeriksaan di Google Sites bila diperlukan. Verifikasi browser sesi ini berjalan di aplikasi lokal.
 
 ## Staging feedback dan source import (2026-12-31)
 

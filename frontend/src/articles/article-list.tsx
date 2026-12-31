@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 import type { ReactNode } from "react"
 import type { DataTableColumn } from "@/components/ui/data-table"
 import { DataTable } from "@/components/ui/data-table"
@@ -8,7 +8,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
-  EyeIcon,
   PackageOpenIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -86,6 +85,14 @@ function ArticleStatusBadge({ status }: { status: ArticleStatus }) {
   )
 }
 
+const wideArticleColumn = "hidden @min-[42rem]/articles:table-cell"
+const articleColumnClassNames = {
+  totalQtyIncomplete: wideArticleColumn,
+  invoiceCount: wideArticleColumn,
+  status: wideArticleColumn,
+  actions: "w-px",
+}
+
 export function ArticleList({
   data,
   filters,
@@ -121,73 +128,82 @@ export function ArticleList({
     { value: "REVIEW", label: ARTICLE_STATUS_LABELS.REVIEW },
   ]
 
-  const columns: DataTableColumn<ArticleSummary>[] = [
-    {
-      accessorKey: "sku",
-      header: "SKU",
-      cell: ({ row }) => (
-        <span className="font-mono font-medium">{row.original.sku}</span>
-      ),
-    },
-    {
-      accessorKey: "skuName",
-      header: "Nama Artikel",
-      cell: ({ row }) => (
-        <span className="block min-w-44 whitespace-normal">
-          {row.original.skuName.trim() || "-"}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "totalQtyIncomplete",
-      header: () => (
-        <span className="block text-right">Total Qty Incomplete</span>
-      ),
-      cell: ({ row }) => (
-        <span className="block text-right font-mono tabular-nums">
-          {row.original.totalQtyIncomplete}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "invoiceCount",
-      header: () => <span className="block text-right">Jumlah Invoice</span>,
-      cell: ({ row }) => (
-        <span className="block text-right tabular-nums">
-          {row.original.invoiceCount}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "status",
-      header: "Status",
-      cell: ({ row }) => <ArticleStatusBadge status={row.original.status} />,
-    },
-    {
-      id: "actions",
-      header: () => <span className="block text-right">Aksi</span>,
-      cell: ({ row }) => (
-        <div className="flex justify-end">
-          <Button
-            ref={(node) => {
-              if (node) {
-                detailButtonRefs.current.set(row.original.id, node)
-              } else {
-                detailButtonRefs.current.delete(row.original.id)
-              }
-            }}
-            type="button"
-            size="sm"
-            className="rounded-full"
-            onClick={() => onSelect(row.original.id)}
-          >
-            <EyeIcon data-icon="inline-start" aria-hidden="true" />
-            Lihat Detail
-          </Button>
-        </div>
-      ),
-    },
-  ]
+  const columns = useMemo<DataTableColumn<ArticleSummary>[]>(
+    () => [
+      {
+        accessorKey: "skuName",
+        header: "Artikel",
+        cell: ({ row }) => (
+          <div className="flex min-w-0 flex-col items-start gap-1 whitespace-normal">
+            <span className="font-medium wrap-anywhere">
+              {row.original.skuName.trim() || "-"}
+            </span>
+            <span className="font-mono text-xs text-muted-foreground wrap-anywhere">
+              {row.original.sku}
+            </span>
+            <div className="flex flex-col items-start gap-1.5 @min-[42rem]/articles:hidden">
+              <ArticleStatusBadge status={row.original.status} />
+              <span className="text-xs text-muted-foreground tabular-nums wrap-anywhere">
+                Qty incomplete {row.original.totalQtyIncomplete} ·{" "}
+                {row.original.invoiceCount} invoice
+              </span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "totalQtyIncomplete",
+        header: () => (
+          <span className="block text-right">Total Qty Incomplete</span>
+        ),
+        cell: ({ row }) => (
+          <span className="block text-right font-mono tabular-nums">
+            {row.original.totalQtyIncomplete}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "invoiceCount",
+        header: () => <span className="block text-right">Jumlah Invoice</span>,
+        cell: ({ row }) => (
+          <span className="block text-right tabular-nums">
+            {row.original.invoiceCount}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => <ArticleStatusBadge status={row.original.status} />,
+      },
+      {
+        id: "actions",
+        header: () => <span className="block text-right">Aksi</span>,
+        cell: ({ row }) => (
+          <div className="flex justify-end">
+            <Button
+              ref={(node) => {
+                if (node) {
+                  detailButtonRefs.current.set(row.original.id, node)
+                } else {
+                  detailButtonRefs.current.delete(row.original.id)
+                }
+              }}
+              type="button"
+              size="sm"
+              variant="outline"
+              className="rounded-full"
+              aria-label={`Lihat detail SKU ${row.original.sku}`}
+              onClick={() => onSelect(row.original.id)}
+            >
+              Detail
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [onSelect]
+  )
 
   useLayoutEffect(() => {
     if (!returnFocusId) return
@@ -216,32 +232,33 @@ export function ArticleList({
       className="flex flex-col gap-4"
       aria-labelledby="article-list-heading"
     >
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h1
-              id="article-list-heading"
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-lg font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Daftar Artikel Toko
-            </h1>
-          </CardTitle>
-          <CardDescription>
-            Cari berdasarkan SKU atau nama artikel, lalu filter berdasarkan
-            batch dan status feedback.
-          </CardDescription>
+      <Card className="@container/articles">
+        <CardHeader className="flex flex-col gap-3 @min-[32rem]/articles:flex-row @min-[32rem]/articles:items-start @min-[32rem]/articles:justify-between">
+          <div className="flex min-w-0 flex-col gap-1">
+            <CardTitle>
+              <h1
+                id="article-list-heading"
+                ref={headingRef}
+                tabIndex={-1}
+                className="text-lg font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Daftar Artikel Toko
+              </h1>
+            </CardTitle>
+            <CardDescription>
+              Cari dan filter artikel berdasarkan batch atau status feedback.
+            </CardDescription>
+          </div>
+          {actions ? <div className="shrink-0">{actions}</div> : null}
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <form
-            className="flex flex-col gap-3 md:flex-row md:items-end"
             onSubmit={(event) => {
               event.preventDefault()
               onFilters({ ...filters, q: draft.trim(), page: 1 })
             }}
           >
-            <FieldGroup className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,2fr)_minmax(10rem,1fr)_minmax(9rem,1fr)_auto_auto] lg:items-end">
+            <FieldGroup className="grid grid-cols-1 items-end gap-3 @min-[30rem]/articles:grid-cols-2 @min-[48rem]/articles:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1fr)_auto]">
               <Field>
                 <FieldLabel htmlFor="article-search" className="sr-only">
                   Cari SKU atau nama artikel
@@ -272,7 +289,7 @@ export function ArticleList({
                     }
                   }}
                 >
-                  <SelectTrigger id="article-batch" className="w-full">
+                  <SelectTrigger id="article-batch" className="w-full min-w-0">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -309,7 +326,7 @@ export function ArticleList({
                     }
                   }}
                 >
-                  <SelectTrigger id="article-status" className="w-full">
+                  <SelectTrigger id="article-status" className="w-full min-w-0">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -324,27 +341,23 @@ export function ArticleList({
                 </Select>
               </Field>
 
-              <Button type="submit" className="rounded-full">
-                <SearchIcon data-icon="inline-start" aria-hidden="true" />
-                Cari
-              </Button>
-              {hasActiveFilters ? (
-                <div className="flex items-end">
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" className="rounded-full">
+                  <SearchIcon data-icon="inline-start" aria-hidden="true" />
+                  Cari
+                </Button>
+                {hasActiveFilters ? (
                   <Button
                     type="button"
                     variant="outline"
-                    className="w-full rounded-full lg:w-auto"
+                    className="rounded-full"
                     onClick={handleResetFilters}
                   >
-                    <RotateCcwIcon
-                      data-icon="inline-start"
-                      aria-hidden="true"
-                    />
+                    <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
                     Reset Filter
                   </Button>
-                </div>
-              ) : null}
-              {actions}
+                ) : null}
+              </div>
             </FieldGroup>
           </form>
 
@@ -384,12 +397,15 @@ export function ArticleList({
             </Empty>
           ) : (
             <>
-              <DataTable
-                data={data.items}
-                columns={columns}
-                getRowId={(article) => article.id}
-                caption={`Daftar kelompok artikel incomplete toko pada halaman ${data.page} dari ${totalPages}.`}
-              />
+              <div className="min-w-0 overflow-hidden rounded-xl border">
+                <DataTable
+                  data={data.items}
+                  columns={columns}
+                  columnClassNames={articleColumnClassNames}
+                  getRowId={(article) => article.id}
+                  caption={`Daftar kelompok artikel incomplete toko pada halaman ${data.page} dari ${totalPages}.`}
+                />
+              </div>
 
               <div className="flex flex-col items-center justify-between gap-3 border-t pt-4 sm:flex-row">
                 <p className="text-sm text-muted-foreground">
