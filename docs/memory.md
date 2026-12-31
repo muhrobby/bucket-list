@@ -1,5 +1,10 @@
 # Project Memory
 
+## Refactor DataTable responsif (2026-12-31)
+
+- Status: `in_progress`. Task 1 completed dengan branch `fix/responsive-data-table` dari `391e7ac` pada `stg`. Versi `0.0.1`, target `1.0.0` major/tag `v1.0.0` hanya saat rilis disetujui. Catatan review lokal dipertahankan.
+- Berkas tahap awal: [plan](superpowers/plans/2026-12-31-responsive-data-table.md) dan `docs/memory.md`. Berikutnya selaraskan PRD, lalu implementasi.
+
 ## Staging feedback dan source import (2026-12-31)
 
 - Status: `completed` untuk perbaikan staging, rekonsiliasi 409 dan pengujian lokal multipart/dua putaran; base `2a8cc78`; branch `fix/staging-feedback-source-import`; versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui.
