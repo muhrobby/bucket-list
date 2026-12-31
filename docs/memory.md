@@ -1,5 +1,14 @@
 # Project Memory
 
+## Ringkas upload data sumber (2026-12-31)
+
+- Rencana penyelesaian: `in_progress`, [compact source import](superpowers/plans/2026-12-31-compact-source-import.md). Versi awal `0.0.1`, target rilis `1.0.0` (`major`, `v1.0.0`) hanya setelah persetujuan pengguna; rencana tidak mencakup rilis.
+- Status: `in_progress`. Task 1 (`completed` setelah commit ini): branch `fix/compact-source-import`, base SHA `5eaba5fb43aa29cb0445abc79411ac13da68a90c`, versi awal `0.0.1`, target rilis `1.0.0` (bump `major`, tag `v1.0.0` hanya pada rilis akhir yang disetujui pengguna; tidak dilakukan dalam plan ini).
+- Catatan baseline: diff tata letak `frontend/src/source-import/source-import-panel.tsx` sudah ada di working tree sebelum eksekusi plan dan akan diaudit serta di-commit pada Task 3. Catatan lokal pengguna dipertahankan.
+- `frontend/src/source-import/source-import-panel.tsx`: tombol preview di dekat pemilihan file, tombol simpan sebelum tabel, detail dibatasi tinggi dan dapat digulir dengan keyboard; validasi tetap dipertahankan.
+- Validasi: typecheck, lint, enam skrip tes (81/81) dan build lulus; build memperingatkan chunk lebih dari 500 kB. Uji browser HP/desktop dan alur upload belum dilakukan.
+- Berikutnya: Task 2 — selaraskan `docs/prd.md` dan tinjau dokumen desain/keamanan/AGENTS.
+
 ## Detail artikel dan form feedback (2026-12-31)
 
 - Status: `completed`. Task 1 completed. Branch `fix/article-detail-feedback-ui` dari `d697425`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui. Catatan review lokal dipertahankan.
