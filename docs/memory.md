@@ -3,13 +3,16 @@
 ## Ringkas upload data sumber (2026-12-31)
 
 - Rencana penyelesaian: `in_progress`, [compact source import](superpowers/plans/2026-12-31-compact-source-import.md). Versi awal `0.0.1`, target rilis `1.0.0` (`major`, `v1.0.0`) hanya setelah persetujuan pengguna; rencana tidak mencakup rilis.
-- Status: `in_progress`. Task 1 (`completed` setelah commit ini): branch `fix/compact-source-import`, base SHA `5eaba5fb43aa29cb0445abc79411ac13da68a90c`, versi awal `0.0.1`, target rilis `1.0.0` (bump `major`, tag `v1.0.0` hanya pada rilis akhir yang disetujui pengguna; tidak dilakukan dalam plan ini).
+- Status: `partial`. Task 1 `completed`: branch `fix/compact-source-import`, base SHA `5eaba5fb43aa29cb0445abc79411ac13da68a90c`, versi awal `0.0.1`, target rilis `1.0.0` (bump `major`, tag `v1.0.0` hanya pada rilis akhir yang disetujui pengguna; tidak dilakukan dalam plan ini).
 - Catatan baseline: diff tata letak `frontend/src/source-import/source-import-panel.tsx` sudah ada di working tree sebelum eksekusi plan dan akan diaudit serta di-commit pada Task 3. Catatan lokal pengguna dipertahankan.
 - `frontend/src/source-import/source-import-panel.tsx`: tombol preview di dekat pemilihan file, tombol simpan sebelum tabel, detail dibatasi tinggi dan dapat digulir dengan keyboard; validasi tetap dipertahankan.
-- Validasi: typecheck, lint, enam skrip tes (81/81) dan build lulus; build memperingatkan chunk lebih dari 500 kB. Uji browser HP/desktop dan alur upload belum dilakukan.
+- Validasi sebelum Task 4: typecheck, lint, enam skrip tes (81/81) dan build lulus; build memperingatkan chunk lebih dari 500 kB.
 - Task 2 (`completed`): `docs/prd.md` diselaraskan (tabel Bagian 9 & butir `Upload Data Sumber ringkas`); `docs/system-design.md`, `docs/security-design.md`, dan `AGENTS.md` ditinjau tanpa kontradiksi; kontrak API/backend tidak berubah.
 - Task 3 (`completed` untuk kode & tes kontrak; browser menunggu Task 4): audit layout `PANEL_INVARIANTS_OK`, checklist shadcn MCP dan `docs/llms.txt` diperiksa. Typecheck, lint, enam skrip tes (81/81), dan build PASS; build memperingatkan chunk lebih dari 500 kB.
-- Berikutnya: Task 4 — verifikasi browser E2E dengan mock lokal terisolasi (viewport 320/360/768/1280, keyboard, skenario error/confirm/unconfirmed) dan regresi penuh frontend.
+- Task 4 `partial`: browser T3 dengan mock lokal, bukan Playwright MCP. Viewport 320/360/768/1280×800: tanpa overflow halaman, tombol simpan sebelum detail, detail scrollable, simpan aktif; posisi simpan y=858/802/678/622 px dan tinggi detail 369/384/384/384 px. Pagination 1→2→1 dan urutan Tab input/preview/template/simpan/region/pagination lulus; ArrowDown menggulir region. Fokus visual tidak diperiksa.
+- Skenario mock valid, invalid, history, conflict, sukses, dan `WRITE_UNCONFIRMED` lulus; confirm unconfirmed tepat 1 kali, progres 75%. Console menampilkan peringatan aksesibilitas Base UI: tombol template dirender sebagai link tanpa `nativeButton={false}`. Pada 320×800 tombol simpan masih di bawah viewport awal. Belum diperbaiki atau diuji terhadap backend/Sheets nyata.
+- Validasi Task 4: typecheck, lint, enam skrip tes (81/81), dan build PASS; build memperingatkan chunk lebih dari 500 kB. Mock dan server uji dihentikan.
+- Berikutnya: tinjau peringatan Base UI dan kemudahan jangkauan tombol di HP; verifikasi fokus visual dan UAT lingkungan aman sebelum menandai pekerjaan selesai.
 
 ## Detail artikel dan form feedback (2026-12-31)
 
