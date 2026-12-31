@@ -8,7 +8,8 @@
 - `frontend/src/source-import/source-import-panel.tsx`: tombol preview di dekat pemilihan file, tombol simpan sebelum tabel, detail dibatasi tinggi dan dapat digulir dengan keyboard; validasi tetap dipertahankan.
 - Validasi: typecheck, lint, enam skrip tes (81/81) dan build lulus; build memperingatkan chunk lebih dari 500 kB. Uji browser HP/desktop dan alur upload belum dilakukan.
 - Task 2 (`completed`): `docs/prd.md` diselaraskan (tabel Bagian 9 & butir `Upload Data Sumber ringkas`); `docs/system-design.md`, `docs/security-design.md`, dan `AGENTS.md` ditinjau tanpa kontradiksi; kontrak API/backend tidak berubah.
-- Berikutnya: Task 3 — audit diff `frontend/src/source-import/source-import-panel.tsx` (shadcn + `docs/llms.txt`) dan jalankan `npm run test:source-import`.
+- Task 3 (`completed` untuk kode & tes kontrak; browser menunggu Task 4): audit layout `PANEL_INVARIANTS_OK`, checklist shadcn MCP dan `docs/llms.txt` diperiksa. Typecheck, lint, enam skrip tes (81/81), dan build PASS; build memperingatkan chunk lebih dari 500 kB.
+- Berikutnya: Task 4 — verifikasi browser E2E dengan mock lokal terisolasi (viewport 320/360/768/1280, keyboard, skenario error/confirm/unconfirmed) dan regresi penuh frontend.
 
 ## Detail artikel dan form feedback (2026-12-31)
 

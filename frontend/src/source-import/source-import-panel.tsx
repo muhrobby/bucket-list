@@ -17,7 +17,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
@@ -585,16 +584,6 @@ export default function SourceImportPanel() {
             baru ke Sheets.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="rounded-full"
-          disabled={busy || !file}
-          onClick={() => void runPreview()}
-        >
-          <UploadIcon data-icon="inline-start" aria-hidden="true" />
-          Lihat preview
-        </Button>
       </div>
 
       <Card>
@@ -622,9 +611,15 @@ export default function SourceImportPanel() {
             </Field>
           </FieldGroup>
 
-          <Button variant="outline" className="w-fit rounded-full" render={<a href={`${import.meta.env.BASE_URL}template-sumber.csv`} download />}>
-            Unduh template CSV
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="rounded-full" disabled={busy || !file} onClick={() => void runPreview()}>
+              <UploadIcon data-icon="inline-start" aria-hidden="true" />
+              Lihat preview
+            </Button>
+            <Button variant="outline" className="rounded-full" render={<a href={`${import.meta.env.BASE_URL}template-sumber.csv`} download />}>
+              Unduh template CSV
+            </Button>
+          </div>
 
           {upload.kind === "uploading" ? (
             <div role="status" aria-live="polite" className="flex flex-col gap-2">
@@ -789,26 +784,12 @@ export default function SourceImportPanel() {
               </Alert>
             ) : null}
 
-            {noneToSave ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>Semua kejadian sudah ada.</EmptyTitle>
-                  <EmptyDescription>
-                    Tidak ada yang perlu disimpan.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <DetailTable rows={detailRows} page={page} onPage={setPage} />
-            )}
-          </CardContent>
-          <CardFooter className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">
-              {preview.canConfirm
-                ? `${formatCount(preview.fresh)} baris siap disimpan.`
-                : "Simpan dinonaktifkan sampai tidak ada baris tidak valid."}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                {preview.canConfirm
+                  ? `${formatCount(preview.fresh)} baris siap disimpan.`
+                  : "Simpan dinonaktifkan sampai tidak ada baris tidak valid."}
+              </p>
               <Button
                 type="button"
                 className="rounded-full"
@@ -823,7 +804,22 @@ export default function SourceImportPanel() {
                 {saveLabel(preview.fresh)}
               </Button>
             </div>
-          </CardFooter>
+
+            {noneToSave ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>Semua kejadian sudah ada.</EmptyTitle>
+                  <EmptyDescription>
+                    Tidak ada yang perlu disimpan.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <div className="max-h-96 overflow-auto" role="region" aria-label="Detail baris preview" tabIndex={0}>
+                <DetailTable rows={detailRows} page={page} onPage={setPage} />
+              </div>
+            )}
+          </CardContent>
         </Card>
       ) : null}
 
