@@ -1,5 +1,10 @@
 # Project Memory
 
+## Detail artikel dan form feedback (2026-12-31)
+
+- Status: `in_progress`. Task 1 completed. Branch `fix/article-detail-feedback-ui` dari `d697425`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui. Catatan review lokal dipertahankan.
+- Plan: [detail artikel dan form feedback](superpowers/plans/2026-12-31-article-detail-feedback-ui.md). Berikutnya selaraskan PRD, implementasi dan verifikasi browser.
+
 ## Ringkasan artikel toko di HP (2026-12-31)
 
 - Status: `completed`. Task 1 completed. Branch `fix/compact-store-summary` dari `7fcf6f8`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis yang disetujui. Catatan review lokal dipertahankan.
