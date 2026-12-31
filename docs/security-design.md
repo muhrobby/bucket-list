@@ -75,7 +75,7 @@ Seluruh penulisan ke Google Sheets dirancang tahan terhadap duplikasi, partial c
   - Seluruh penulisan sel menggunakan `ValueInputOption("RAW")` atau `ExtendedValue.StringValue` agar tidak pernah dievaluasi sebagai formula.
 - **Anchored Append `A:A` (Source Import):**
   - Pemeriksaan riwayat menolak celah atau `ID` kosong di kolom `A:A`.
-  - Append 20 kolom dijangkarkan eksplisit ke `'Bucket List Data'!A:A` (`INSERT_ROWS`, `RAW`, non-retrying) dengan reservasi `Key D` atomik via Redis `TxPipeline` sebelum menulis.
+  - Append 20 kolom dijangkarkan eksplisit ke `'Bucket List Data'!A:A` (`INSERT_ROWS`, `RAW`, non-retrying) dengan reservasi `Key D` atomik all-or-none via Redis Lua sebelum menulis.
 
 ---
 
@@ -121,6 +121,6 @@ Seluruh penulisan ke Google Sheets dirancang tahan terhadap duplikasi, partial c
 | **A05 Security Misconfiguration** | Container `alpine:3.21` non-root UID `10001`, `no-new-privileges:true`, `cap_drop: [ALL]`, Swagger opt-in default `false`, CORS exact-origin, validasi ENV fail-fast saat startup |
 | **A06 Vulnerable Components** | Pin versi Go/npm (`go.sum`, `package-lock.json`), SRI SHA-384 pada aset Swagger UI, CI otomatis (`go test -race`, `go vet`, `npm run lint`/`build`) |
 | **A07 Identification & Auth Failures** | 3-tier fail-closed login rate limit, `DummyVerifyPassword`, revokasi `jti` saat logout, live revalidation `pv`/role/store terhadap `master:auth`, pesan error kredensial seragam |
-| **A08 Software & Data Integrity** | `sourceVersion` SHA-256 anti lost-update, reservasi `Key D` atomik via `TxPipeline`, audit journal terverifikasi, tanpa auto-retry pada mutasi Sheets |
+| **A08 Software & Data Integrity** | `sourceVersion` SHA-256 anti lost-update, reservasi `Key D` atomik all-or-none via Lua, audit journal terverifikasi, tanpa auto-retry pada mutasi Sheets |
 | **A09 Security Logging & Monitoring** | `X-Request-ID`, `/healthz` & `/readyz`, zero secret/password/token di log atau error response publik, audit trail di `Bucket List Audit` |
 | **A10 Server-Side Request Forgery** | Klien tidak dapat menentukan URL Sheets/Redis/range bebas; `TRUSTED_PROXIES` membatasi sumber IP proxy; upload menolak `externalLinks` & `TargetMode="External"` |

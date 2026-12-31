@@ -65,7 +65,7 @@ flowchart LR
 ### 3.4 Alur Admin Source Import (CSV-Only)
 1. Hanya role `1`/`2` (gate berjalan sebelum validasi Content-Type dan body parser).
 2. `POST /api/v1/source-import/preview` membaca CSV UTF-8 via `encoding/csv`, memvalidasi 12 header wajib & tanggal `MM/DD/YYYY HH:mm:ss`, menjaga leading zero `Store Code`/`SKU`, mengklasifikasi duplikat `Key D`, dan mengosongkan `Total Unrealized Sales` pada response publik.
-3. `POST /api/v1/source-import/confirm` mengunci Redis writer gate, membaca ulang riwayat `A:A` (menolak celah/ID kosong), mereservasi `Key D` secara atomik via `TxPipeline`, mengeksekusi satu append 20 kolom terjangkar ke `A:A`, memverifikasi read-back, memperbarui status 4 fase (`queued`→`checking`→`preparing`→`writing`→`committed`/`unconfirmed`), lalu menginvalidasi cache `bucket-source`.
+3. `POST /api/v1/source-import/confirm` mengunci Redis writer gate, membaca ulang riwayat `A:A` (menolak celah/ID kosong), mereservasi seluruh `Key D` secara atomik all-or-none via Lua, mengeksekusi satu append 20 kolom terjangkar ke `A:A`, memverifikasi read-back, memperbarui status 4 fase (`queued`→`checking`→`preparing`→`writing`→`committed`/`unconfirmed`), lalu menginvalidasi cache `bucket-source`.
 
 ---
 
@@ -117,7 +117,7 @@ Semua RPC Google Sheets dibatasi timeout `SHEETS_TIMEOUT` (default `15s`). Clien
   - `feedback-options`: on-demand TTL cache `REDIS_TTL_OPTIONS` (`5m`) + `singleflight`.
   - Login brute-force counter: `REDIS_TTL_LOGIN_FAIL` (`15m`).
   - Revokasi JWT `jti`: disimpan dengan TTL sama dengan sisa masa berlaku token.
-- **Atomisitas:** Distributed lock (`AcquireLock`/`RenewLock`/`ReleaseLock`) dan rate limiter (`INCR` + `EXPIRE`) dijalankan sebagai **Lua script atomik**. Multi-part snapshot Progressive v2 dan reservasi `Key D` Source Import menggunakan **`TxPipeline`**.
+- **Atomisitas:** Distributed lock (`AcquireLock`/`RenewLock`/`ReleaseLock`) dan rate limiter (`INCR` + `EXPIRE`) dijalankan sebagai **Lua script atomik**. Multi-part snapshot Progressive v2 dan reservasi `Key D` Source Import menggunakan **Lua atomik all-or-none**.
 
 ---
 
