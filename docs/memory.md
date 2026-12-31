@@ -1,5 +1,10 @@
 # Project Memory
 
+## Ringkasan artikel toko di HP (2026-12-31)
+
+- Status: `in_progress`. Task 1 completed. Branch `fix/compact-store-summary` dari `7fcf6f8`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis yang disetujui. Catatan review lokal dipertahankan.
+- Plan: [ringkasan toko](superpowers/plans/2026-12-31-compact-store-summary.md). Tahap berikutnya selaraskan PRD, lalu padatkan ringkasan dan verifikasi browser.
+
 ## Refactor DataTable responsif (2026-12-31)
 
 - Status: `completed`. Task 1 completed dengan branch `fix/responsive-data-table` dari `391e7ac` pada `stg`. Versi `0.0.1`, target `1.0.0` major/tag `v1.0.0` hanya saat rilis disetujui. Catatan review lokal dipertahankan.
