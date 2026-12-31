@@ -103,6 +103,8 @@ Backend tidak memakai file `service-account.json` yang di-mount. Kredensial dimu
 | **Auth Spreadsheet** (Shared) | `AUTH_SPREADSHEET_ID` | `spreadsheets.readonly` | `SHEET_NAME_AUTH` (`user`), `SHEET_NAME_ROLE` (`role`), `SHEET_NAME_STORE` (`store`) |
 | **Bucket Spreadsheet** | `BUCKET_SPREADSHEET_ID` | `spreadsheets` (read-write) | `SHEET_NAME_BUCKET_DATA` (`Bucket List Data`), `SHEET_NAME_BUCKET_INPUT` (`Bucket List Input`), `SHEET_NAME_BUCKET_TP` (`TP`), `SHEET_NAME_BUCKET_REASON` (`Reason`), `SHEET_NAME_BUCKET_AUDIT` (`Bucket List Audit`) |
 
+Pada spreadsheet staging yang diperiksa, atur `SHEET_NAME_BUCKET_TP=Bucket List Hasil TP`, `SHEET_NAME_BUCKET_REASON=Bucket List Reason Tidak di TP`, dan `SHEET_NAME_BUCKET_AUDIT=Bucket List Mutation Audit`. Nama pada tabel adalah fallback kode; konfigurasi deployment harus sesuai nama tab sebenarnya.
+
 Semua RPC Google Sheets dibatasi timeout `SHEETS_TIMEOUT` (default `15s`). Client `bucketSvc` menggunakan `http.Client` non-retrying sehingga mutasi `batchUpdate` dan `append` tidak pernah diulang diam-diam saat timeout/5xx.
 
 ---

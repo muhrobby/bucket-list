@@ -67,7 +67,7 @@ Seluruh penulisan ke Google Sheets dirancang tahan terhadap duplikasi, partial c
   1. Acquire Redis distributed lock (`feedback-writer`, TTL `60s`, compare-and-delete Lua) — request konkuren langsung mendapat `409 WRITE_BUSY`.
   2. Fresh read langsung dari Google Sheets di dalam lock (bypass cache) dan verifikasi `sourceVersion` SHA-256 (`SetEscapeHTML(false)`).
   3. Preflight batas sebelum menyentuh sheet: maks. 100 grup artikel, 500 baris sumber, dan estimasi payload JSON `batchUpdate` ≤ 1 MiB (`400 BATCH_LIMIT_EXCEEDED`).
-  4. Audit Journal 2-fase pada `Bucket List Audit`: tolak jika terdapat entry `PREPARED` asing (`503 WRITE_UNCONFIRMED`); replay operasi sama yang sudah `COMMITTED` dan lolos verifikasi mengembalikan receipt asli tanpa write ulang.
+  4. Audit Journal 2-fase pada tab yang dikonfigurasi lewat `SHEET_NAME_BUCKET_AUDIT`: tolak jika terdapat entry `PREPARED` asing (`503 WRITE_UNCONFIRMED`); replay operasi sama yang sudah `COMMITTED` dan lolos verifikasi mengembalikan receipt asli tanpa write ulang.
   5. Tulis baris `PREPARED`, lalu eksekusi **satu** `spreadsheets.batchUpdate` (`retry: false`) yang menambahkan baris `Bucket List Input`, mengubah `Data.Status = Done` & `Data.Status Download = NO`, serta memperbarui audit ke `COMMITTED`.
   6. Read-back verification seluruh sel Input (20 sel), Data (`ID`+`Done`+`NO`+`sourceVersion`), dan Audit. Kegagalan atau ketidakcocokan menghasilkan `503 WRITE_UNCONFIRMED` (fail-closed, **tanpa auto-retry**).
 - **Anti Formula Injection:**
@@ -122,5 +122,5 @@ Seluruh penulisan ke Google Sheets dirancang tahan terhadap duplikasi, partial c
 | **A06 Vulnerable Components** | Pin versi Go/npm (`go.sum`, `package-lock.json`), SRI SHA-384 pada aset Swagger UI, CI otomatis (`go test -race`, `go vet`, `npm run lint`/`build`) |
 | **A07 Identification & Auth Failures** | 3-tier fail-closed login rate limit, `DummyVerifyPassword`, revokasi `jti` saat logout, live revalidation `pv`/role/store terhadap `master:auth`, pesan error kredensial seragam |
 | **A08 Software & Data Integrity** | `sourceVersion` SHA-256 anti lost-update, reservasi `Key D` atomik all-or-none via Lua, audit journal terverifikasi, tanpa auto-retry pada mutasi Sheets |
-| **A09 Security Logging & Monitoring** | `X-Request-ID`, `/healthz` & `/readyz`, zero secret/password/token di log atau error response publik, audit trail di `Bucket List Audit` |
+| **A09 Security Logging & Monitoring** | `X-Request-ID`, `/healthz` & `/readyz`, zero secret/password/token di log atau error response publik, audit trail di tab yang dikonfigurasi lewat `SHEET_NAME_BUCKET_AUDIT` |
 | **A10 Server-Side Request Forgery** | Klien tidak dapat menentukan URL Sheets/Redis/range bebas; `TRUSTED_PROXIES` membatasi sumber IP proxy; upload menolak `externalLinks` & `TargetMode="External"` |
