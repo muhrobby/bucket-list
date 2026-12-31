@@ -5,6 +5,10 @@
 - Status: `in_progress`; base `2a8cc78`; branch `fix/staging-feedback-source-import`; versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui.
 - Plan: [2026-12-31-staging-feedback-source-import.md](superpowers/plans/2026-12-31-staging-feedback-source-import.md). Status polling dimulai sebelum confirm; reservasi Redis berpotensi parsial. Akar 503 feedback belum terverifikasi dengan log/config staging.
 - Task 1 completed: branch khusus dan baseline bersih; plan dibuat. Task 2 completed: PRD, desain sistem, desain keamanan dan AGENTS.md ditinjau; dokumen desain diselaraskan ke reservasi all-or-none menggunakan Lua. Tidak ada perubahan PRD atau AGENTS.md yang diperlukan.
+- Task 3 completed lokal: `backend/internal/domain/source_import.go` mengembalikan status queued untuk preview valid milik sesi; `backend/internal/storage/redis.go` menggunakan Lua all-or-none untuk reservasi Key D. Regression test membuktikan kedua kegagalan sebelum fix dan lulus setelahnya. Reservasi lama tidak diubah.
+- Task 4 blocked: staging `feedback-options` 503 direproduksi; nama tab/struktur master/log backend staging diperlukan untuk identifikasi akar masalah. 409 dapat berasal dari perubahan Sheet atau reservasi existing; belum dibuktikan untuk insiden ini.
+- Browser staging (T3 preview): login user/admin, daftar/detail artikel, monitoring, serta preview CSV sintetis HTTP 200; feedback options HTTP 503. Tidak melakukan confirm/submit ke Sheets. Perubahan lokal belum di-deploy; Playwright MCP tidak digunakan karena browser T3 tersedia.
+- Validasi: `go test -race ./...` PASS (11 paket), `go vet ./...` PASS, `go build -o /tmp/bucket-list-staging-fix-api ./cmd/api` PASS, `git diff --check` PASS. Selanjutnya periksa konfigurasi nama tab TP/Reason dan log backend staging tanpa rahasia, serta rekonsiliasi reservasi lama sebelum pengulangan impor.
 - Jangan hapus reservasi atau melakukan write ke Sheets staging selama investigasi.
 
 ## Rewrite Backend Go Fiber v3 & Penyelarasan Standar (2026-12-29)

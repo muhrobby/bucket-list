@@ -187,6 +187,10 @@ func TestReserveSourceKeysTx(t *testing.T) {
 	if err != nil || ok {
 		t.Fatalf("expected overlapping reservation rejected, got %v err=%v", ok, err)
 	}
+	owner3, err := store.LockOwner(ctx, k3)
+	if err != nil || owner3 != "" {
+		t.Fatalf("rejected reservation must not reserve k3, got %q err=%v", owner3, err)
+	}
 	owner, err := store.LockOwner(ctx, k2)
 	if err != nil || owner != "op-1" {
 		t.Fatalf("expected k2 to remain owned by op-1, got %q err=%v", owner, err)

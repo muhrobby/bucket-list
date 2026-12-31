@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	SourcePreviewTTL       = 15 * time.Minute
-	MaxSourceAppendBytes   = 1024 * 1024
+	SourcePreviewTTL     = 15 * time.Minute
+	MaxSourceAppendBytes = 1024 * 1024
 )
 
 type HistoricalSourceRow struct {
@@ -491,7 +491,18 @@ func (s *SourceImportService) Status(ctx context.Context, principal model.Princi
 	if err != nil {
 		return nil, model.Fault("SERVICE_UNAVAILABLE")
 	}
-	if !found || op.ActorID != principal.ID || op.SessionID != principal.SessionID {
+	if !found {
+		var preview sourcePreviewRecord
+		found, err := s.store.GetSourcePreview(ctx, previewID, &preview)
+		if err != nil {
+			return nil, model.Fault("SERVICE_UNAVAILABLE")
+		}
+		if !found || preview.ActorID != principal.ID || preview.SessionID != principal.SessionID {
+			return nil, model.Fault("NOT_FOUND")
+		}
+		return &model.SourceStatus{CompletedSteps: 0, TotalSteps: 4, Phase: "queued"}, nil
+	}
+	if op.ActorID != principal.ID || op.SessionID != principal.SessionID {
 		return nil, model.Fault("NOT_FOUND")
 	}
 	return &model.SourceStatus{

@@ -34,7 +34,9 @@ func (m *sourceImportSheetsMock) ReadFeedbackOptions(context.Context) ([][]strin
 func (m *sourceImportSheetsMock) ReadBucketAndOptions(context.Context) ([][]string, [][]string, [][]string, [][]string, error) {
 	return nil, nil, nil, nil, nil
 }
-func (m *sourceImportSheetsMock) ReadAuditJournal(context.Context) ([][]string, error) { return nil, nil }
+func (m *sourceImportSheetsMock) ReadAuditJournal(context.Context) ([][]string, error) {
+	return nil, nil
+}
 func (m *sourceImportSheetsMock) GetSpreadsheetSheetIDs(context.Context) (map[string]int64, error) {
 	return nil, nil
 }
@@ -115,6 +117,16 @@ func TestSourceImportPreviewRedactionAndConfirm(t *testing.T) {
 	// Total Unrealized Sales MUST be redacted in public preview response.
 	if preview.Rows[0].Values[10] != "" {
 		t.Fatalf("expected values[10] redacted in public preview, got %q", preview.Rows[0].Values[10])
+	}
+
+	queued, err := svc.Status(context.Background(), principal, preview.PreviewID)
+	if err != nil || queued.Phase != "queued" || queued.CompletedSteps != 0 {
+		t.Fatalf("expected owner-bound queued status before confirm, got %+v err=%v", queued, err)
+	}
+	otherQueued := principal
+	otherQueued.SessionID = "another-session"
+	if _, err := svc.Status(context.Background(), otherQueued, preview.PreviewID); err == nil {
+		t.Fatal("queued status must not be accessible to another session")
 	}
 
 	// Confirm appends 20 columns with Key D seconds zeroed and invalidates cache.

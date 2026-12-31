@@ -354,26 +354,18 @@ func (s *Store) GetSourceOperation(ctx context.Context, id string, dst any) (boo
 	return s.GetJSONKey(ctx, s.sourceOpKey(id), dst)
 }
 
-// ReserveSourceKeysTx atomically attempts permanent SetNX reservation for every Key D.
-// Returns false without overwriting existing reservations if any key is already taken.
+// ReserveSourceKeysTx reserves all keys together or leaves every key unchanged.
 func (s *Store) ReserveSourceKeysTx(ctx context.Context, keys []string, opID string) (bool, error) {
 	if len(keys) == 0 {
 		return true, nil
 	}
-	pipe := s.client.TxPipeline()
-	cmds := make([]*redis.BoolCmd, len(keys))
-	for i, k := range keys {
-		cmds[i] = pipe.SetNX(ctx, k, opID, 0)
-	}
-	if _, err := pipe.Exec(ctx); err != nil {
-		return false, err
-	}
-	allReserved := true
-	for _, cmd := range cmds {
-		if !cmd.Val() {
-			allReserved = false
-			break
-		}
-	}
-	return allReserved, nil
+	result, err := s.client.Eval(ctx, `
+for _, key in ipairs(KEYS) do
+  if redis.call("EXISTS", key) ~= 0 then return 0 end
+end
+for _, key in ipairs(KEYS) do
+  redis.call("SET", key, ARGV[1])
+end
+return 1`, keys, opID).Int()
+	return result == 1, err
 }
