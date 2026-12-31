@@ -2,8 +2,10 @@
 
 ## Ringkasan artikel toko di HP (2026-12-31)
 
-- Status: `in_progress`. Task 1 completed. Branch `fix/compact-store-summary` dari `7fcf6f8`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis yang disetujui. Catatan review lokal dipertahankan.
-- Plan: [ringkasan toko](superpowers/plans/2026-12-31-compact-store-summary.md). Tahap berikutnya selaraskan PRD, lalu padatkan ringkasan dan verifikasi browser.
+- Status: `completed`. Task 1 completed. Branch `fix/compact-store-summary` dari `7fcf6f8`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis yang disetujui. Catatan review lokal dipertahankan.
+- Plan: [ringkasan toko](superpowers/plans/2026-12-31-compact-store-summary.md). Task 2 completed: `docs/prd.md` mencatat ringkasan satu Card. Desain sistem, desain keamanan, dan AGENTS.md ditinjau.
+- Task 3 completed: `frontend/src/articles/store-article-summary.tsx` memakai satu Card dengan tiga metrik, rincian perlu review, dan shadcn Progress. Skeleton mengikuti susunan metrik. Respons lama tanpa ringkasan menampilkan status belum tersedia.
+- Validasi: typecheck, lint, 6 skrip tes (81/81), build, dan `git diff --check` lulus. Build masih memperingatkan ukuran chunk di atas 500 kB. Impeccable detect mengembalikan `[]`. Playwright API tiruan: 320/360/768/1280 entri bebas overflow; loading, total nol, respons lama, angka besar, dan label progres lulus. Di 360×800, tinggi ringkasan 592 → 193 px, posisi judul daftar y=784 → 385 px dan tabel y=1125 → 726 px. Preview sebelumnya tetap berjalan. Langkah berikutnya: detail artikel dan form feedback.
 
 ## Refactor DataTable responsif (2026-12-31)
 
