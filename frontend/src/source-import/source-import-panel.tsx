@@ -12,7 +12,7 @@ import { useAuth } from "@/auth/auth-provider"
 import { SessionError } from "@/auth/session"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Card,
   CardContent,
@@ -616,9 +616,9 @@ export default function SourceImportPanel() {
               <UploadIcon data-icon="inline-start" aria-hidden="true" />
               Lihat preview
             </Button>
-            <Button variant="outline" className="rounded-full" render={<a href={`${import.meta.env.BASE_URL}template-sumber.csv`} download />}>
+            <a className={buttonVariants({ variant: "outline", className: "rounded-full" })} href={`${import.meta.env.BASE_URL}template-sumber.csv`} download>
               Unduh template CSV
-            </Button>
+            </a>
           </div>
 
           {upload.kind === "uploading" ? (
@@ -815,7 +815,7 @@ export default function SourceImportPanel() {
                 </EmptyHeader>
               </Empty>
             ) : (
-              <div className="max-h-96 overflow-auto" role="region" aria-label="Detail baris preview" tabIndex={0}>
+              <div className="max-h-96 overflow-auto focus-visible:outline-2 focus-visible:outline-ring" role="region" aria-label="Detail baris preview" tabIndex={0}>
                 <DetailTable rows={detailRows} page={page} onPage={setPage} />
               </div>
             )}
