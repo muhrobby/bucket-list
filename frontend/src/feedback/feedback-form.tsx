@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { DialogFooter } from "@/components/ui/dialog"
 import {
   Field,
   FieldDescription,
@@ -217,7 +218,7 @@ export function FeedbackForm({
     setErrors(nextErrors)
 
     if (Object.keys(nextErrors).length > 0) {
-      focusFirstInvalidField(nextErrors)
+      window.requestAnimationFrame(() => focusFirstInvalidField(nextErrors))
       return
     }
 
@@ -245,7 +246,7 @@ export function FeedbackForm({
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="flex flex-col gap-6"
+        className="flex min-w-0 flex-col gap-4"
       >
         {errors.sourceVersion ? (
           <Alert variant="destructive" role="alert">
@@ -255,8 +256,9 @@ export function FeedbackForm({
           </Alert>
         ) : null}
 
-        <FieldGroup>
+        <FieldGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 [&>[data-slot=field]]:min-w-0">
           <Field
+            className="sm:col-span-2"
             data-invalid={Boolean(errors.tpSlocId) || undefined}
             data-disabled={isDisabled || undefined}
           >
@@ -273,7 +275,9 @@ export function FeedbackForm({
               <SelectTrigger
                 ref={tpSlocRef}
                 id="tp-sloc"
-                className="w-full"
+                aria-describedby={errors.tpSlocId ? "tp-sloc-error" : undefined}
+                aria-required="true"
+                className="w-full min-w-0"
                 aria-invalid={Boolean(errors.tpSlocId) || undefined}
                 onBlur={() => handleFieldBlur("tpSlocId")}
               >
@@ -290,239 +294,252 @@ export function FeedbackForm({
               </SelectContent>
             </Select>
             {errors.tpSlocId ? (
-              <FieldError>{errors.tpSlocId}</FieldError>
+              <FieldError id="tp-sloc-error">{errors.tpSlocId}</FieldError>
             ) : null}
           </Field>
 
-              {selectedTp?.kind === "TP" ? (
-                <>
-                  <Field
-                    data-invalid={Boolean(errors.qtyTp) || undefined}
-                    data-disabled={isDisabled || undefined}
-                  >
-                    <FieldLabel htmlFor="qty-tp">Qty TP</FieldLabel>
-                    <Input
-                      ref={qtyTpRef}
-                      id="qty-tp"
-                      name="qtyTp"
-                      type="text"
-                      inputMode="decimal"
-                      value={currentDraft.qtyTp}
-                      aria-invalid={Boolean(errors.qtyTp) || undefined}
-                      aria-describedby="qty-tp-help"
-                      disabled={isDisabled}
-                      onChange={handleQtyChange}
-                      onBlur={() => handleFieldBlur("qtyTp")}
-                    />
-                    <FieldDescription id="qty-tp-help">
-                      Boleh melebihi Qty Incomplete. Gunakan titik untuk
-                      desimal.
-                    </FieldDescription>
-                    {errors.qtyTp ? (
-                      <FieldError>{errors.qtyTp}</FieldError>
-                    ) : null}
-                  </Field>
-
-                  <Field
-                    data-invalid={Boolean(errors.articleDocument) || undefined}
-                    data-disabled={isDisabled || undefined}
-                  >
-                    <FieldLabel htmlFor="article-document">
-                      No. Article Document
-                    </FieldLabel>
-                    <Input
-                      ref={articleDocumentRef}
-                      id="article-document"
-                      name="articleDocument"
-                      type="text"
-                      value={currentDraft.articleDocument}
-                      aria-invalid={Boolean(errors.articleDocument) || undefined}
-                      disabled={isDisabled}
-                      onChange={handleTextChange("articleDocument")}
-                      onBlur={() => handleFieldBlur("articleDocument")}
-                    />
-                    {errors.articleDocument ? (
-                      <FieldError>{errors.articleDocument}</FieldError>
-                    ) : null}
-                  </Field>
-                </>
-              ) : null}
-
-              {selectedTp?.kind === "NOT_TP" ? (
-                <>
-                  <Field
-                    data-invalid={Boolean(errors.reasonId) || undefined}
-                    data-disabled={isDisabled || undefined}
-                  >
-                    <FieldLabel htmlFor="reason-not-tp">
-                      Alasan Tidak di TP
-                    </FieldLabel>
-                    <Select
-                      name="reasonId"
-                      items={reasonItems}
-                      value={currentDraft.reasonId || null}
-                      disabled={isDisabled}
-                      onValueChange={(value) => {
-                        if (value !== null) applyBranchChange({ reasonId: value })
-                      }}
-                    >
-                      <SelectTrigger
-                        ref={reasonRef}
-                        id="reason-not-tp"
-                        className="w-full"
-                        aria-invalid={Boolean(errors.reasonId) || undefined}
-                        onBlur={() => handleFieldBlur("reasonId")}
-                      >
-                        <SelectValue placeholder="Pilih alasan Tidak di TP" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectGroup>
-                          {reasonItems.map(({ value, label }) => (
-                            <SelectItem key={value} value={value}>
-                              {label}
-                            </SelectItem>
-                          ))}
-                        </SelectGroup>
-                      </SelectContent>
-                    </Select>
-                    {errors.reasonId ? (
-                      <FieldError>{errors.reasonId}</FieldError>
-                    ) : null}
-                  </Field>
-
-                  {selectedReason?.kind === "SOLD" ? (
-                    <Field
-                      data-invalid={Boolean(errors.receipt) || undefined}
-                      data-disabled={isDisabled || undefined}
-                    >
-                      <FieldLabel htmlFor="feedback-receipt">
-                        Nomor Receipt
-                      </FieldLabel>
-                      <Input
-                        ref={receiptRef}
-                        id="feedback-receipt"
-                        name="receipt"
-                        type="text"
-                        value={currentDraft.receipt}
-                        aria-invalid={Boolean(errors.receipt) || undefined}
-                        aria-describedby="feedback-receipt-help"
-                        disabled={isDisabled}
-                        onChange={handleTextChange("receipt")}
-                        onBlur={() => handleFieldBlur("receipt")}
-                      />
-                      <FieldDescription id="feedback-receipt-help">
-                        Masukkan nomor receipt barang/invoice yang sudah
-                        terjual.
-                      </FieldDescription>
-                      {errors.receipt ? (
-                        <FieldError>{errors.receipt}</FieldError>
-                      ) : null}
-                    </Field>
-                  ) : null}
-
-                  {selectedReason?.kind === "PREVIOUS_TP" ? (
-                    <>
-                      <Field
-                        data-invalid={
-                          Boolean(errors.previousDestination) || undefined
-                        }
-                        data-disabled={isDisabled || undefined}
-                      >
-                        <FieldLabel htmlFor="previous-destination">
-                          Tujuan TP Sebelumnya
-                        </FieldLabel>
-                        <Input
-                          ref={previousDestinationRef}
-                          id="previous-destination"
-                          name="previousDestination"
-                          type="text"
-                          value={currentDraft.previousDestination}
-                          aria-invalid={
-                            Boolean(errors.previousDestination) || undefined
-                          }
-                          disabled={isDisabled}
-                          onChange={handleTextChange("previousDestination")}
-                          onBlur={() => handleFieldBlur("previousDestination")}
-                        />
-                        {errors.previousDestination ? (
-                          <FieldError>{errors.previousDestination}</FieldError>
-                        ) : null}
-                      </Field>
-
-                      <Field
-                        data-invalid={
-                          Boolean(errors.previousDocument) || undefined
-                        }
-                        data-disabled={isDisabled || undefined}
-                      >
-                        <FieldLabel htmlFor="previous-document">
-                          No. Article Document Sebelumnya
-                        </FieldLabel>
-                        <Input
-                          ref={previousDocumentRef}
-                          id="previous-document"
-                          name="previousDocument"
-                          type="text"
-                          value={currentDraft.previousDocument}
-                          aria-invalid={
-                            Boolean(errors.previousDocument) || undefined
-                          }
-                          disabled={isDisabled}
-                          onChange={handleTextChange("previousDocument")}
-                          onBlur={() => handleFieldBlur("previousDocument")}
-                        />
-                        {errors.previousDocument ? (
-                          <FieldError>{errors.previousDocument}</FieldError>
-                        ) : null}
-                      </Field>
-                    </>
-                  ) : null}
-
-                  {selectedReason ? (
-                    <Field
-                      data-invalid={Boolean(errors.detailReason) || undefined}
-                      data-disabled={isDisabled || undefined}
-                    >
-                      <FieldLabel htmlFor="detail-reason">
-                        {selectedReason.kind === "OTHER"
-                          ? "Detail Alasan"
-                          : "Detail Alasan (Opsional)"}
-                      </FieldLabel>
-                      <Textarea
-                        ref={detailReasonRef}
-                        id="detail-reason"
-                        name="detailReason"
-                        value={currentDraft.detailReason}
-                        aria-invalid={Boolean(errors.detailReason) || undefined}
-                        aria-describedby="detail-reason-help"
-                        disabled={isDisabled}
-                        onChange={handleTextChange("detailReason")}
-                        onBlur={() => handleFieldBlur("detailReason")}
-                      />
-                      <FieldDescription id="detail-reason-help">
-                        {selectedReason.kind === "OTHER"
-                          ? "Wajib diisi untuk menjelaskan alasan lainnya."
-                          : "Opsional. Tambahkan catatan pendukung bila diperlukan."}
-                      </FieldDescription>
-                      {errors.detailReason ? (
-                        <FieldError>{errors.detailReason}</FieldError>
-                      ) : null}
-                    </Field>
-                  ) : null}
-                </>
-              ) : null}
-            </FieldGroup>
-
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                type="submit"
-                className="rounded-full"
-                disabled={isDisabled}
+          {selectedTp?.kind === "TP" ? (
+            <>
+              <Field
+                data-invalid={Boolean(errors.qtyTp) || undefined}
+                data-disabled={isDisabled || undefined}
               >
-                {pending ? <Spinner data-icon="inline-start" /> : null}
-                {pending ? "Menyimpan..." : "Simpan Feedback"}
-              </Button>
-            </div>
+                <FieldLabel htmlFor="qty-tp">Qty TP</FieldLabel>
+                <Input
+                  ref={qtyTpRef}
+                  id="qty-tp"
+                  aria-describedby={errors.qtyTp ? "qty-tp-help qty-tp-error" : "qty-tp-help"}
+                  aria-required="true"
+                  name="qtyTp"
+                  type="text"
+                  inputMode="decimal"
+                  value={currentDraft.qtyTp}
+                  aria-invalid={Boolean(errors.qtyTp) || undefined}
+                  disabled={isDisabled}
+                  onChange={handleQtyChange}
+                  onBlur={() => handleFieldBlur("qtyTp")}
+                />
+                <FieldDescription id="qty-tp-help">
+                  Boleh melebihi Qty Incomplete. Gunakan titik untuk
+                  desimal.
+                </FieldDescription>
+                {errors.qtyTp ? (
+                  <FieldError id="qty-tp-error">{errors.qtyTp}</FieldError>
+                ) : null}
+              </Field>
+
+              <Field
+                data-invalid={Boolean(errors.articleDocument) || undefined}
+                data-disabled={isDisabled || undefined}
+              >
+                <FieldLabel htmlFor="article-document">
+                  No. Article Document
+                </FieldLabel>
+                <Input
+                  ref={articleDocumentRef}
+                  id="article-document"
+                  aria-describedby={errors.articleDocument ? "article-document-error" : undefined}
+                  aria-required="true"
+                  name="articleDocument"
+                  type="text"
+                  value={currentDraft.articleDocument}
+                  aria-invalid={Boolean(errors.articleDocument) || undefined}
+                  disabled={isDisabled}
+                  onChange={handleTextChange("articleDocument")}
+                  onBlur={() => handleFieldBlur("articleDocument")}
+                />
+                {errors.articleDocument ? (
+                  <FieldError id="article-document-error">{errors.articleDocument}</FieldError>
+                ) : null}
+              </Field>
+            </>
+          ) : null}
+
+          {selectedTp?.kind === "NOT_TP" ? (
+            <>
+              <Field
+                className="sm:col-span-2"
+                data-invalid={Boolean(errors.reasonId) || undefined}
+                data-disabled={isDisabled || undefined}
+              >
+                <FieldLabel htmlFor="reason-not-tp">
+                  Alasan Tidak di TP
+                </FieldLabel>
+                <Select
+                  name="reasonId"
+                  items={reasonItems}
+                  value={currentDraft.reasonId || null}
+                  disabled={isDisabled}
+                  onValueChange={(value) => {
+                    if (value !== null) applyBranchChange({ reasonId: value })
+                  }}
+                >
+                  <SelectTrigger
+                    ref={reasonRef}
+                    id="reason-not-tp"
+                    aria-describedby={errors.reasonId ? "reason-not-tp-error" : undefined}
+                    aria-required="true"
+                    className="w-full min-w-0"
+                    aria-invalid={Boolean(errors.reasonId) || undefined}
+                    onBlur={() => handleFieldBlur("reasonId")}
+                  >
+                    <SelectValue placeholder="Pilih alasan Tidak di TP" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {reasonItems.map(({ value, label }) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                {errors.reasonId ? (
+                  <FieldError id="reason-not-tp-error">{errors.reasonId}</FieldError>
+                ) : null}
+              </Field>
+
+              {selectedReason?.kind === "SOLD" ? (
+                <Field
+                  className="sm:col-span-2"
+                  data-invalid={Boolean(errors.receipt) || undefined}
+                  data-disabled={isDisabled || undefined}
+                >
+                  <FieldLabel htmlFor="feedback-receipt">
+                    Nomor Receipt
+                  </FieldLabel>
+                  <Input
+                    ref={receiptRef}
+                    id="feedback-receipt"
+                    aria-describedby={errors.receipt ? "feedback-receipt-help feedback-receipt-error" : "feedback-receipt-help"}
+                    aria-required="true"
+                    name="receipt"
+                    type="text"
+                    value={currentDraft.receipt}
+                    aria-invalid={Boolean(errors.receipt) || undefined}
+                    disabled={isDisabled}
+                    onChange={handleTextChange("receipt")}
+                    onBlur={() => handleFieldBlur("receipt")}
+                  />
+                  <FieldDescription id="feedback-receipt-help">
+                    Masukkan nomor receipt barang/invoice yang sudah
+                    terjual.
+                  </FieldDescription>
+                  {errors.receipt ? (
+                    <FieldError id="feedback-receipt-error">{errors.receipt}</FieldError>
+                  ) : null}
+                </Field>
+              ) : null}
+
+              {selectedReason?.kind === "PREVIOUS_TP" ? (
+                <>
+                  <Field
+                    data-invalid={
+                      Boolean(errors.previousDestination) || undefined
+                    }
+                    data-disabled={isDisabled || undefined}
+                  >
+                    <FieldLabel htmlFor="previous-destination">
+                      Tujuan TP Sebelumnya
+                    </FieldLabel>
+                    <Input
+                      ref={previousDestinationRef}
+                      id="previous-destination"
+                      aria-describedby={errors.previousDestination ? "previous-destination-error" : undefined}
+                      aria-required="true"
+                      name="previousDestination"
+                      type="text"
+                      value={currentDraft.previousDestination}
+                      aria-invalid={
+                        Boolean(errors.previousDestination) || undefined
+                      }
+                      disabled={isDisabled}
+                      onChange={handleTextChange("previousDestination")}
+                      onBlur={() => handleFieldBlur("previousDestination")}
+                    />
+                    {errors.previousDestination ? (
+                      <FieldError id="previous-destination-error">{errors.previousDestination}</FieldError>
+                    ) : null}
+                  </Field>
+
+                  <Field
+                    data-invalid={
+                      Boolean(errors.previousDocument) || undefined
+                    }
+                    data-disabled={isDisabled || undefined}
+                  >
+                    <FieldLabel htmlFor="previous-document">
+                      No. Article Document Sebelumnya
+                    </FieldLabel>
+                    <Input
+                      ref={previousDocumentRef}
+                      id="previous-document"
+                      aria-describedby={errors.previousDocument ? "previous-document-error" : undefined}
+                      aria-required="true"
+                      name="previousDocument"
+                      type="text"
+                      value={currentDraft.previousDocument}
+                      aria-invalid={
+                        Boolean(errors.previousDocument) || undefined
+                      }
+                      disabled={isDisabled}
+                      onChange={handleTextChange("previousDocument")}
+                      onBlur={() => handleFieldBlur("previousDocument")}
+                    />
+                    {errors.previousDocument ? (
+                      <FieldError id="previous-document-error">{errors.previousDocument}</FieldError>
+                    ) : null}
+                  </Field>
+                </>
+              ) : null}
+
+              {selectedReason ? (
+                <Field
+                  className="sm:col-span-2"
+                  data-invalid={Boolean(errors.detailReason) || undefined}
+                  data-disabled={isDisabled || undefined}
+                >
+                  <FieldLabel htmlFor="detail-reason">
+                    {selectedReason.kind === "OTHER"
+                      ? "Detail Alasan"
+                      : "Detail Alasan (Opsional)"}
+                  </FieldLabel>
+                  <Textarea
+                    ref={detailReasonRef}
+                    id="detail-reason"
+                    aria-describedby={errors.detailReason ? "detail-reason-help detail-reason-error" : "detail-reason-help"}
+                    aria-required={selectedReason.kind === "OTHER" || undefined}
+                    name="detailReason"
+                    value={currentDraft.detailReason}
+                    aria-invalid={Boolean(errors.detailReason) || undefined}
+                    disabled={isDisabled}
+                    onChange={handleTextChange("detailReason")}
+                    onBlur={() => handleFieldBlur("detailReason")}
+                  />
+                  <FieldDescription id="detail-reason-help">
+                    {selectedReason.kind === "OTHER"
+                      ? "Wajib diisi untuk menjelaskan alasan lainnya."
+                      : "Opsional. Tambahkan catatan pendukung bila diperlukan."}
+                  </FieldDescription>
+                  {errors.detailReason ? (
+                    <FieldError id="detail-reason-error">{errors.detailReason}</FieldError>
+                  ) : null}
+                </Field>
+              ) : null}
+            </>
+          ) : null}
+        </FieldGroup>
+        <DialogFooter className="sticky bottom-0 z-10 -mx-4 border-t bg-popover px-4 py-3 sm:-mx-6 sm:px-6">
+          <Button
+            type="submit"
+            className="w-full rounded-full sm:w-auto"
+            disabled={isDisabled}
+          >
+            {pending ? <Spinner data-icon="inline-start" aria-hidden="true" /> : null}
+            {pending ? "Menyimpan..." : "Simpan Feedback"}
+          </Button>
+        </DialogFooter>
       </form>
 
       <AlertDialog
@@ -536,10 +553,10 @@ export function FeedbackForm({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Kosongkan field yang tidak relevan?
+              Ganti pilihan dan kosongkan isian?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Mengubah pilihan ini akan mengosongkan field berikut:{" "}
+              Jika pilihan diganti, isian berikut akan dikosongkan:{" "}
               {clearedFieldNames}.
             </AlertDialogDescription>
           </AlertDialogHeader>

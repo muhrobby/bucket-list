@@ -2,8 +2,11 @@
 
 ## Detail artikel dan form feedback (2026-12-31)
 
-- Status: `in_progress`. Task 1 completed. Branch `fix/article-detail-feedback-ui` dari `d697425`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui. Catatan review lokal dipertahankan.
-- Plan: [detail artikel dan form feedback](superpowers/plans/2026-12-31-article-detail-feedback-ui.md). Berikutnya selaraskan PRD, implementasi dan verifikasi browser.
+- Status: `completed`. Task 1 completed. Branch `fix/article-detail-feedback-ui` dari `d697425`. Versi `0.0.1`, target `1.0.0` major / `v1.0.0` pada rilis disetujui. Catatan review lokal dipertahankan.
+- Plan: [detail artikel dan form feedback](superpowers/plans/2026-12-31-article-detail-feedback-ui.md). Task 2 completed: `docs/prd.md` merinci tabel kejadian responsif, area form yang dapat digulir, dan hubungan pesan kesalahan. AGENTS.md, desain sistem, dan desain keamanan ditinjau.
+- Task 3 completed: `frontend/src/articles/article-detail.tsx`, `frontend/src/feedback/feedback-panel.tsx`, dan `frontend/src/feedback/feedback-form.tsx`. Ringkasan berisi dua metrik dalam satu baris, tabel tetap memuat seluruh nilai, dan header serta footer form terjangkau saat scroll. Field wajib dan pesan error terhubung ke kontrol, dengan fokus ke kesalahan pertama.
+- Validasi: typecheck, lint, 6 skrip tes (81/81), build, dan `git diff --check` lulus. Build melaporkan peringatan chunk di atas 500 kB. Impeccable detect mengembalikan `[]`. Playwright API tiruan: tabel detail bebas overflow pada 320/360/768/1280 px; pada 360×440 header dan tombol Simpan tetap pada posisi yang sama ketika isi digulir. Validasi keyboard, fokus error dan hasil, konfirmasi ganti pilihan, pembatalan/pembuangan draft, respons 400, serta submit berhasil dan blok penutupan saat proses berjalan lulus. Fixture preview lokal kini mendukung detail dan form simulasi.
+- Berikutnya: toolbar dan tampilan mobile Monitoring Batch, lalu dialog Excel dan impor CSV.
 
 ## Ringkasan artikel toko di HP (2026-12-31)
 

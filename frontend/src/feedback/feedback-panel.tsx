@@ -4,6 +4,7 @@ import {
   AlertTriangleIcon,
   RefreshCwIcon,
   SearchCheckIcon,
+  XIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 import type { ArticleStatus } from "@/articles/api"
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -869,36 +871,48 @@ export function FeedbackPanel({
         {renderChildren(triggerAction)}
         {!dialogOpen ? submitNoticeContent : null}
         <DialogContent
-          className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
-          showCloseButton={!pending}
+          className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[85dvh] sm:max-w-xl"
+          showCloseButton={false}
         >
-          <DialogHeader>
-            <DialogTitle>Input Feedback Store</DialogTitle>
-            <DialogDescription>
-              Isi feedback untuk kelompok artikel ini.
-            </DialogDescription>
+          <DialogHeader className="flex-row items-start justify-between gap-3 border-b px-4 py-3 sm:px-6">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <DialogTitle className="leading-snug">Input Feedback Store</DialogTitle>
+              <DialogDescription>
+                Pilih tujuan TP Sloc. Lengkapi isian yang muncul.
+              </DialogDescription>
+            </div>
+            {!pending ? (
+              <DialogClose
+                render={<Button type="button" variant="ghost" size="icon-sm" className="rounded-full" />}
+                aria-label="Tutup form feedback"
+              >
+                <XIcon aria-hidden="true" />
+              </DialogClose>
+            ) : null}
           </DialogHeader>
-          {pending ? (
-            <Alert role="status" aria-live="polite">
-              <Spinner aria-hidden="true" />
-              <AlertTitle>Menyimpan Feedback</AlertTitle>
-              <AlertDescription>
-                Sedang menyimpan dan memverifikasi hasil feedback. Jangan
-                menutup halaman sebelum selesai.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-          {submitNoticeContent}
-          {dialogOpen && options ? (
-            <FeedbackForm
-              sourceVersion={sourceVersion}
-              options={options}
-              pending={pending}
-              disabled={formBlocked}
-              onSubmit={handleSubmit}
-              onDirtyChange={handleFormDirtyChange}
-            />
-          ) : null}
+          <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain scroll-pb-16 px-4 pt-4 sm:px-6">
+            {pending ? (
+              <Alert role="status" aria-live="polite">
+                <Spinner aria-hidden="true" />
+                <AlertTitle>Menyimpan Feedback</AlertTitle>
+                <AlertDescription>
+                  Sedang menyimpan dan memverifikasi hasil feedback. Jangan
+                  menutup halaman sebelum selesai.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {submitNoticeContent}
+            {dialogOpen && options ? (
+              <FeedbackForm
+                sourceVersion={sourceVersion}
+                options={options}
+                pending={pending}
+                disabled={formBlocked}
+                onSubmit={handleSubmit}
+                onDirtyChange={handleFormDirtyChange}
+              />
+            ) : null}
+          </div>
         </DialogContent>
       </Dialog>
 

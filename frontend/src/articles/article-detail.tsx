@@ -24,6 +24,8 @@ import { Input } from "@/components/ui/input"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { Field, FieldLabel } from "@/components/ui/field"
 import {
   Card,
   CardContent,
@@ -32,12 +34,41 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 
+const wideOccurrenceColumn = "hidden @min-[46rem]/occurrences:table-cell"
+const occurrenceColumnClassNames = {
+  invoiceDate: wideOccurrenceColumn,
+  incompleteDate: wideOccurrenceColumn,
+  channel: wideOccurrenceColumn,
+  reason: wideOccurrenceColumn,
+  qtyIncomplete: "w-px",
+}
+
 const occurrenceColumns: DataTableColumn<ArticleLine>[] = [
   {
     accessorKey: "invoiceNo",
     header: "No. Invoice",
     cell: ({ row }) => (
-      <span className="font-mono font-medium">{row.original.invoiceNo}</span>
+      <div className="flex flex-col gap-1 whitespace-normal wrap-anywhere">
+        <span className="font-mono font-medium">{row.original.invoiceNo}</span>
+        <dl className="flex flex-col gap-1 text-xs text-muted-foreground @min-[46rem]/occurrences:hidden">
+          <div>
+            <dt className="inline">Tanggal invoice </dt>
+            <dd className="inline font-mono">{row.original.invoiceDate}</dd>
+          </div>
+          <div>
+            <dt className="inline">Tanggal incomplete </dt>
+            <dd className="inline font-mono">{row.original.incompleteDate}</dd>
+          </div>
+          <div>
+            <dt className="inline">Channel </dt>
+            <dd className="inline">{row.original.channel.trim() || "-"}</dd>
+          </div>
+          <div>
+            <dt className="inline">Alasan </dt>
+            <dd className="inline">{row.original.reason.trim() || "-"}</dd>
+          </div>
+        </dl>
+      </div>
     ),
   },
   {
@@ -70,9 +101,9 @@ const occurrenceColumns: DataTableColumn<ArticleLine>[] = [
   },
   {
     accessorKey: "qtyIncomplete",
-    header: () => <span className="block text-right">Qty Incomplete</span>,
+    header: () => <span className="block text-right whitespace-normal">Qty Incomplete</span>,
     cell: ({ row }) => (
-      <span className="block text-right font-mono tabular-nums">
+      <span className="block text-right font-mono whitespace-normal tabular-nums wrap-anywhere">
         {row.original.qtyIncomplete}
       </span>
     ),
@@ -170,45 +201,45 @@ export function ArticleDetail({
         </Alert>
       ) : null}
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <Card size="sm" className="@container/detail">
+        <CardHeader className="flex flex-col gap-3 @min-[36rem]/detail:flex-row @min-[36rem]/detail:items-start @min-[36rem]/detail:justify-between">
           <div className="flex min-w-0 flex-col gap-1">
             <CardTitle>
               <h1
                 id="article-detail-heading"
                 ref={activeHeadingRef}
                 tabIndex={-1}
-                className="text-lg font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="text-lg font-semibold tracking-tight wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span className="font-mono">{article.sku}</span>
                 {article.skuName.trim() ? ` - ${article.skuName}` : ""}
               </h1>
             </CardTitle>
-            <CardDescription>
+            <CardDescription className="wrap-anywhere">
               {article.storeName.trim()
                 ? `${article.storeName} (${article.storeCode})`
                 : article.storeCode}{" "}
               • {article.batch}
             </CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 @min-[36rem]/detail:justify-end">
             <DetailStatusBadge status={article.status} />
             {action}
           </div>
         </CardHeader>
         <CardContent>
-          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1 rounded-xl border p-3">
+          <dl className="grid grid-cols-2 gap-3 border-t pt-3">
+            <div className="min-w-0">
               <dt className="text-xs text-muted-foreground">Jumlah Invoice</dt>
               <dd className="text-lg font-semibold tabular-nums">
                 {article.invoiceCount}
               </dd>
             </div>
-            <div className="flex flex-col gap-1 rounded-xl border p-3">
+            <div className="min-w-0">
               <dt className="text-xs text-muted-foreground">
                 Total Qty Incomplete
               </dt>
-              <dd className="font-mono text-lg font-semibold tabular-nums">
+              <dd className="font-mono text-lg font-semibold tabular-nums wrap-anywhere">
                 {article.totalQtyIncomplete}
               </dd>
             </div>
@@ -216,24 +247,18 @@ export function ArticleDetail({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card size="sm" className="@container/occurrences">
         <CardHeader>
           <CardTitle>Daftar Kejadian Incomplete</CardTitle>
-          <CardDescription>
-            Seluruh baris kejadian sumber untuk kelompok ini.
-          </CardDescription>
+          <CardDescription>{lines.length} kejadian</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
           {tableControls ? (
-            <div className="mb-4 max-w-sm">
-              <label
-                htmlFor="monitoring-occurrence-search"
-                className="mb-2 block text-sm font-medium"
-              >
-                Cari kejadian
-              </label>
+            <Field className="max-w-sm">
+              <FieldLabel htmlFor="monitoring-occurrence-search">Cari kejadian</FieldLabel>
               <Input
                 id="monitoring-occurrence-search"
+                type="search"
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value)
@@ -241,16 +266,28 @@ export function ArticleDetail({
                 }}
                 placeholder="Invoice, channel, atau alasan"
               />
-            </div>
+            </Field>
           ) : null}
-          <DataTable
-            data={visibleLines}
-            columns={occurrenceColumns}
-            getRowId={(line) => line.id}
-            caption={`Daftar ${lines.length} kejadian incomplete untuk SKU ${article.sku} pada ${article.batch}.`}
-          />
-          {tableControls ? (
-            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          {visibleLines.length > 0 ? (
+            <div className="min-w-0 overflow-hidden rounded-xl border">
+              <DataTable
+                data={visibleLines}
+                columns={occurrenceColumns}
+                columnClassNames={occurrenceColumnClassNames}
+                getRowId={(line) => line.id}
+                caption={`Kejadian incomplete untuk SKU ${article.sku} pada ${article.batch}.`}
+              />
+            </div>
+          ) : (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>{query.trim() ? "Tidak ada hasil pencarian" : "Belum ada kejadian"}</EmptyTitle>
+                {query.trim() ? <EmptyDescription>Coba kata kunci lain.</EmptyDescription> : null}
+              </EmptyHeader>
+            </Empty>
+          )}
+          {tableControls && matchingLines.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button
                 type="button"
                 variant="outline"
