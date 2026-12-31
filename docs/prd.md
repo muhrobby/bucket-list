@@ -380,6 +380,7 @@ List memakai pagination server (default 20, maksimal 100; page maksimal 100000).
 | Hasil Feedback | Tampilan read-only dalam detail artikel; hanya menampilkan field nonblank tanpa `Status Pengerjaan`, tanpa label zona waktu, mempertahankan seluruh nilai legacy raw |
 | Monitoring Batch | Ringkasan toko per batch dengan pencarian dan pagination lokal 20 baris; seluruh header ringkasan sortable sebelum pagination. Daftar artikel toko memakai filter status, pencarian SKU/nama dan pagination server; header sortable hanya mengurutkan halaman yang dimuat. Detail menggunakan presentasi artikel/feedback existing, read-only. Role server-side terbatas `1`/`2`. |
 | Import Feedback Excel | Preview impor menampilkan DataTable shadcn/TanStack v9 di area scroll terbatas; validasi, konfirmasi, file koreksi dan status mengikuti kontrak offline import tersendiri. |
+| Upload Data Sumber | Halaman tunggal tanpa dialog khusus role `1`/`2`: input CSV UTF-8 dengan tombol `Lihat preview` di dekat pemilihan file, ringkasan & peringatan tampil sebelum tombol `Simpan`, dan tabel detail preview berada setelah tombol `Simpan` dalam area scroll terbatas yang dapat diakses keyboard. |
 
 Frontend mengikuti proyek: Vite React, komponen shadcn/ui (`base-luma` / `@base-ui/react`), DataTable lokal dengan `@tanstack/react-table` `9.3.1`, dan tombol `rounded-full`. Implementasi frontend wajib memakai skill `shadcn`, `shadcn-ui`, MCP shadcn, serta sumber dokumentasi `docs/llms.txt`.
 
@@ -398,6 +399,7 @@ Frontend mengikuti proyek: Vite React, komponen shadcn/ui (`base-luma` / `@base-
 - **Hasil feedback bersih:** field `Status Pengerjaan` (termasuk `Not Done`) tidak ditampilkan; hanya field dengan nilai nonblank yang tampil; seluruh nilai legacy nonblank dan timestamp `Created at` tetap tampil raw tanpa bergantung master.
 - **Notifikasi Toast (Sonner):** menggunakan Sonner standar terintegrasi tema aplikasi (`useTheme` internal, tanpa `next-themes`). Toast `success` hanya tampil setelah respons submit terverifikasi; `409 FEEDBACK_EXISTS` menampilkan `info` (bukan sukses palsu); hasil ambigu menampilkan `warning`; kegagalan lain menampilkan `error`. Alert blocking dan tombol pemulihan (`Periksa Hasil` / `Muat Ulang Artikel`) tetap tersedia di dalam Dialog maupun di bawah detail saat Dialog ditutup.
 - **Optimasi fetch frontend:** `GET /articles/:id/feedback` dan `GET /feedback-options` dijalankan paralel saat diperlukan, dan `feedback-options` di-cache di memory sesi (direset saat Refresh atau logout) agar perpindahan antar artikel berlangsung cepat.
+- **Upload Data Sumber ringkas:** Pada halaman Upload Data Sumber, aksi `Lihat preview` berada dekat input file; ringkasan dan peringatan tampil sebelum aksi simpan; tabel detail berada setelah aksi simpan dalam area yang dapat digulir dengan keyboard. Alur tetap di halaman, tanpa dialog.
 
 UI responsif desktop/mobile (360/768/1280), form berlabel, navigasi keyboard, fokus error jelas, konfirmasi perubahan belum tersimpan, serta state loading/kosong/gagal/sesi habis; kode dan nomor dokumen tidak kehilangan nol awal.
 

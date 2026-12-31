@@ -7,7 +7,8 @@
 - Catatan baseline: diff tata letak `frontend/src/source-import/source-import-panel.tsx` sudah ada di working tree sebelum eksekusi plan dan akan diaudit serta di-commit pada Task 3. Catatan lokal pengguna dipertahankan.
 - `frontend/src/source-import/source-import-panel.tsx`: tombol preview di dekat pemilihan file, tombol simpan sebelum tabel, detail dibatasi tinggi dan dapat digulir dengan keyboard; validasi tetap dipertahankan.
 - Validasi: typecheck, lint, enam skrip tes (81/81) dan build lulus; build memperingatkan chunk lebih dari 500 kB. Uji browser HP/desktop dan alur upload belum dilakukan.
-- Berikutnya: Task 2 — selaraskan `docs/prd.md` dan tinjau dokumen desain/keamanan/AGENTS.
+- Task 2 (`completed`): `docs/prd.md` diselaraskan (tabel Bagian 9 & butir `Upload Data Sumber ringkas`); `docs/system-design.md`, `docs/security-design.md`, dan `AGENTS.md` ditinjau tanpa kontradiksi; kontrak API/backend tidak berubah.
+- Berikutnya: Task 3 — audit diff `frontend/src/source-import/source-import-panel.tsx` (shadcn + `docs/llms.txt`) dan jalankan `npm run test:source-import`.
 
 ## Detail artikel dan form feedback (2026-12-31)
 
