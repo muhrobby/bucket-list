@@ -3,7 +3,7 @@
 ## Ringkas upload data sumber (2026-12-31)
 
 - Rencana penyelesaian: `in_progress`, [compact source import](superpowers/plans/2026-12-31-compact-source-import.md). Versi awal `0.0.1`, target rilis `1.0.0` (`major`, `v1.0.0`) hanya setelah persetujuan pengguna; rencana tidak mencakup rilis.
-- Status: `partial`. Task 1 `completed`: branch `fix/compact-source-import`, base SHA `5eaba5fb43aa29cb0445abc79411ac13da68a90c`, versi awal `0.0.1`, target rilis `1.0.0` (bump `major`, tag `v1.0.0` hanya pada rilis akhir yang disetujui pengguna; tidak dilakukan dalam plan ini).
+- Status: `completed` untuk validasi lokal Task 4. Task 1 `completed`: branch `fix/compact-source-import`, base SHA `5eaba5fb43aa29cb0445abc79411ac13da68a90c`, versi awal `0.0.1`, target rilis `1.0.0` (bump `major`, tag `v1.0.0` hanya pada rilis akhir yang disetujui pengguna; tidak dilakukan dalam plan ini).
 - Catatan baseline: diff tata letak `frontend/src/source-import/source-import-panel.tsx` sudah ada di working tree sebelum eksekusi plan dan akan diaudit serta di-commit pada Task 3. Catatan lokal pengguna dipertahankan.
 - `frontend/src/source-import/source-import-panel.tsx`: tombol preview di dekat pemilihan file, tombol simpan sebelum tabel, detail dibatasi tinggi dan dapat digulir dengan keyboard; validasi tetap dipertahankan.
 - Validasi sebelum Task 4: typecheck, lint, enam skrip tes (81/81) dan build lulus; build memperingatkan chunk lebih dari 500 kB.
@@ -13,7 +13,8 @@
 - Skenario mock valid, invalid, history, conflict, sukses, dan `WRITE_UNCONFIRMED` lulus; confirm unconfirmed tepat 1 kali, progres 75%. Console menampilkan peringatan aksesibilitas Base UI: tombol template dirender sebagai link tanpa `nativeButton={false}`. Pada 320×800 tombol simpan masih di bawah viewport awal. Belum diperbaiki atau diuji terhadap backend/Sheets nyata.
 - Validasi Task 4: typecheck, lint, enam skrip tes (81/81), dan build PASS; build memperingatkan chunk lebih dari 500 kB. Mock dan server uji dihentikan.
 - Lanjutan Task 4 `partial`: tautan template menggunakan `<a>` dengan `buttonVariants` sesuai dokumentasi Base UI 1.9; region detail diberi outline fokus keyboard. Typecheck, lint, enam skrip tes (81/81), dan build PASS; peringatan chunk >500 kB tetap ada. Browser T3 tidak menghasilkan frame; Playwright menolak fixture di luar allowed roots, sehingga verifikasi ulang preview dan fokus visual belum lulus. Server dan fixture sementara dihentikan/dihapus.
-- Berikutnya: tinjau peringatan Base UI dan kemudahan jangkauan tombol di HP; verifikasi fokus visual dan UAT lingkungan aman sebelum menandai pekerjaan selesai.
+- Verifikasi ulang 2027-01-01 dengan browser T3 dan mock lokal setelah `b65b219`: viewport 320/360/768/1280×800 tanpa overflow, simpan sebelum detail dan region scrollable; pagination 1→2→1, valid/invalid/history/conflict, sukses dan `WRITE_UNCONFIRMED` lulus (satu confirm). Tautan template terdeteksi sebagai `<a download>` tanpa role button; console tidak menunjukkan error Base UI. Pada 320 px, Tab membawa tombol simpan ke viewport; region memiliki computed outline solid 1.6 px saat fokus. Pemeriksaan outline secara visual belum dilakukan. Server dan fixture dibersihkan.
+- Berikutnya: UAT lingkungan aman dengan backend/Sheets nyata jika diperlukan; tombol simpan pada 320×800 tetap memerlukan scroll awal. Tidak ada rilis, push atau deploy.
 
 ## Detail artikel dan form feedback (2026-12-31)
 
