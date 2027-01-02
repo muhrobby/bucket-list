@@ -68,6 +68,25 @@ type Payload =
   | { kind: "detail"; data: MonitoringDetail }
 type Result = { key: string; payload?: Payload; error?: unknown }
 
+function incompleteStoreCount(store: StoreProgress) {
+  return store.pending + store.review
+}
+
+function storeProgressRatio(store: StoreProgress) {
+  return store.total > 0 ? store.done / store.total : -1
+}
+
+function storeSortValue(store: StoreProgress, columnId: string) {
+  switch (columnId) {
+    case "notDone":
+      return incompleteStoreCount(store)
+    case "progress":
+      return storeProgressRatio(store)
+    default:
+      return store[columnId as keyof StoreProgress]
+  }
+}
+
 export default function MonitoringPanel() {
   const { get } = useAuth()
   const [selection, setSelection] = useState<Selection>({
@@ -169,8 +188,8 @@ export default function MonitoringPanel() {
   const sortedStores = [...matchingStores].sort((a, b) => {
     const sort = summarySorting[0]
     if (!sort) return 0
-    const left = a[sort.id as keyof StoreProgress]
-    const right = b[sort.id as keyof StoreProgress]
+    const left = storeSortValue(a, sort.id)
+    const right = storeSortValue(b, sort.id)
     const comparison =
       typeof left === "number" && typeof right === "number"
         ? left - right
@@ -230,15 +249,17 @@ export default function MonitoringPanel() {
     },
     {
       id: "notDone",
+      accessorFn: incompleteStoreCount,
       header: () => <span className="block text-right">Belum Feedback</span>,
       cell: ({ row }) => (
         <span className="block text-right tabular-nums">
-          {row.original.pending + row.original.review}
+          {incompleteStoreCount(row.original)}
         </span>
       ),
     },
     {
       id: "progress",
+      accessorFn: storeProgressRatio,
       header: () => <span className="block text-right">Progres</span>,
       cell: ({ row }) => (
         <span className="block text-right tabular-nums">

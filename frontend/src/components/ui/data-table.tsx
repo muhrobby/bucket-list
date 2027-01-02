@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-table"
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react"
 import type { ReactNode } from "react"
+import { Button } from "@/components/ui/button"
 import {
   Table,
   TableBody,
@@ -36,6 +37,7 @@ type DataTableProps<TData extends RowData> = {
   columns: DataTableColumn<TData>[]
   getRowId: (row: TData) => string
   caption?: ReactNode
+  columnClassNames?: Record<string, string>
   sortable?: boolean
   manualSorting?: boolean
   sorting?: SortingState
@@ -47,6 +49,7 @@ export function DataTable<TData extends RowData>({
   columns,
   getRowId,
   caption,
+  columnClassNames,
   sortable = false,
   manualSorting = false,
   sorting,
@@ -77,36 +80,49 @@ export function DataTable<TData extends RowData>({
       <TableHeader>
         {table.getHeaderGroups().map((group) => (
           <TableRow key={group.id}>
-            {group.headers.map((header) => (
-              <TableHead key={header.id} colSpan={header.colSpan}>
-                {header.isPlaceholder ? null : header.column.getCanSort() ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    onClick={header.column.getToggleSortingHandler()}
-                    aria-label={`${header.column.id}: urutkan ${
-                      header.column.getIsSorted() === "asc"
-                        ? "menurun"
-                        : "menaik"
-                    }`}
-                  >
-                    <table.FlexRender header={header} />
-                    {header.column.getIsSorted() === "asc" ? (
-                      <ArrowUpIcon aria-hidden="true" />
-                    ) : header.column.getIsSorted() === "desc" ? (
-                      <ArrowDownIcon aria-hidden="true" />
-                    ) : (
-                      <ChevronsUpDownIcon
+            {group.headers.map((header) => {
+              const { column } = header
+              const direction = column.getIsSorted()
+              const SortIcon =
+                direction === "asc"
+                  ? ArrowUpIcon
+                  : direction === "desc"
+                    ? ArrowDownIcon
+                    : ChevronsUpDownIcon
+              const sortOrder = direction === "asc" ? "ascending" : "descending"
+
+              return (
+                <TableHead
+                  key={header.id}
+                  colSpan={header.colSpan}
+                  className={columnClassNames?.[column.id]}
+                  aria-sort={
+                    direction && column.getSortIndex() === 0
+                      ? sortOrder
+                      : undefined
+                  }
+                >
+                  {header.isPlaceholder ? null : column.getCanSort() ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="-ml-2 rounded-full"
+                      onClick={column.getToggleSortingHandler()}
+                    >
+                      <table.FlexRender header={header} />
+                      <SortIcon
+                        data-icon="inline-end"
                         aria-hidden="true"
-                        className="text-muted-foreground"
+                        className={direction ? undefined : "text-muted-foreground"}
                       />
-                    )}
-                  </button>
-                ) : (
-                  <table.FlexRender header={header} />
-                )}
-              </TableHead>
-            ))}
+                    </Button>
+                  ) : (
+                    <table.FlexRender header={header} />
+                  )}
+                </TableHead>
+              )
+            })}
           </TableRow>
         ))}
       </TableHeader>
@@ -114,7 +130,10 @@ export function DataTable<TData extends RowData>({
         {table.getRowModel().rows.map((row) => (
           <TableRow key={row.id}>
             {row.getAllCells().map((cell) => (
-              <TableCell key={cell.id}>
+              <TableCell
+                key={cell.id}
+                className={columnClassNames?.[cell.column.id]}
+              >
                 <table.FlexRender cell={cell} />
               </TableCell>
             ))}

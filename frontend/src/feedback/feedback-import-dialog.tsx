@@ -34,14 +34,11 @@ import {
   importUiPolicy,
   isConfirmUnlockableError,
   isStoredOperationLocked,
-  parseImportPreview,
-  parseImportReceipt,
   parseProgressivePackage,
   parseProgressiveReceipt,
   parseProgressiveValidateResult,
   recoverStoredOperation,
   writeStoredOperation,
-  type ImportPreview,
   type ImportPreviewArticle,
   type ImportUiState,
   type ProgressiveCommitted,
@@ -116,8 +113,7 @@ export function FeedbackImportDialog({
   onCommitted,
   onAmbiguityChange,
 }: FeedbackImportDialogProps) {
-  const { feedbackFile, feedbackFileStatus, progressiveFeedbackFile } =
-    useAuth()
+  const { progressiveFeedbackFile } = useAuth()
 
   const generationRef = useRef(0)
   const flightRef = useRef(false)
@@ -133,16 +129,12 @@ export function FeedbackImportDialog({
   const [exported, setExported] = useState<ProgressivePackageFile | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<ProgressivePreview | null>(null)
-  const [legacyPreview, setLegacyPreview] = useState<ImportPreview | null>(null)
   const [structureCorrection, setStructureCorrection] = useState<{
     blob: Blob
     filename: string
   } | null>(null)
   const [committedReceipt, setCommittedReceipt] =
     useState<ProgressiveCommitted | null>(null)
-  const [legacyCommittedCount, setLegacyCommittedCount] = useState<
-    number | null
-  >(null)
   const [noWriteResult, setNoWriteResult] =
     useState<ProgressiveNoWrite | null>(null)
   const [continuationId, setContinuationId] = useState<string | null>(null)
@@ -169,29 +161,11 @@ export function FeedbackImportDialog({
       if (outcome.kind === "progressive_committed") {
         uncertainOperationRef.current = null
         setCommittedReceipt(outcome.receipt)
-        setLegacyCommittedCount(null)
         setNoWriteResult(null)
         setContinuationId(outcome.receipt.correctionId)
         setContinuationFile(null)
         setDownloadError(null)
         setPreview(null)
-        setLegacyPreview(null)
-        setError(null)
-        setState("committed")
-        onAmbiguityChange(false, articleIds)
-        onCommitted()
-        return
-      }
-      if (outcome.kind === "legacy_committed") {
-        uncertainOperationRef.current = null
-        setCommittedReceipt(null)
-        setLegacyCommittedCount(outcome.committedCount)
-        setNoWriteResult(null)
-        setContinuationId(null)
-        setContinuationFile(null)
-        setDownloadError(null)
-        setPreview(null)
-        setLegacyPreview(null)
         setError(null)
         setState("committed")
         onAmbiguityChange(false, articleIds)
@@ -220,7 +194,6 @@ export function FeedbackImportDialog({
             `/feedback-exports/progressive/operations/${id}/status`,
             "GET"
           ),
-        getLegacyStatus: (id) => feedbackFileStatus(id),
       }).then((outcome) => {
         if (generation !== generationRef.current) return
         applyRecoveryOutcome(outcome)
@@ -231,17 +204,16 @@ export function FeedbackImportDialog({
     }
   }, [
     applyRecoveryOutcome,
-    feedbackFileStatus,
     identityKey,
     onAmbiguityChange,
     progressiveFeedbackFile,
   ])
 
   useEffect(() => {
-    if ((preview || legacyPreview) && state === "preview") {
+    if (preview && state === "preview") {
       previewHeadingRef.current?.focus()
     }
-  }, [legacyPreview, preview, state])
+  }, [preview, state])
 
   const run = async (action: () => Promise<void>) => {
     if (flightRef.current) return
@@ -313,7 +285,6 @@ export function FeedbackImportDialog({
       setError(null)
       setDownloadError(null)
       setPreview(null)
-      setLegacyPreview(null)
       setState("exporting")
       try {
         const pkg = parseProgressivePackage(
@@ -356,7 +327,6 @@ export function FeedbackImportDialog({
       setError(null)
       setDownloadError(null)
       setPreview(null)
-      setLegacyPreview(null)
       setStructureCorrection(null)
       setState("validating")
 
@@ -385,43 +355,10 @@ export function FeedbackImportDialog({
           return
         }
 
-        if (res.status === 409 && res.kind === "legacy" && res.legacyExportId) {
-          const legacyId = res.legacyExportId
-          const legacyRes = await feedbackFile(
-            `/feedback-exports/${legacyId}/validate`,
-            file
-          )
-          if (generation !== generationRef.current) return
-          if (legacyRes.status === 422 && legacyRes.blob) {
-            const filename = `feedback-${legacyId}-koreksi.xlsx`
-            setStructureCorrection({ blob: legacyRes.blob, filename })
-            setState(importUiPolicy("validating", "VALIDATION_REJECTED"))
-            try {
-              downloadProgressiveBlob(legacyRes.blob, filename)
-            } catch {
-              setDownloadError(
-                "Unduhan otomatis file koreksi tidak berjalan. Gunakan tombol Unduh File Koreksi."
-              )
-            }
-            setError("Seluruh file template lama ditolak. Belum ada feedback disimpan.")
-            return
-          }
-          const parsedLegacy = parseImportPreview(legacyRes.value, legacyId)
-          setLegacyPreview(parsedLegacy)
-          setCommittedReceipt(null)
-          setLegacyCommittedCount(null)
-          setNoWriteResult(null)
-          setContinuationId(null)
-          setContinuationFile(null)
-          setState(importUiPolicy("validating", "VALIDATION_OK"))
-          return
-        }
-
         const parsed = parseProgressiveValidateResult(res.value)
         if (parsed.state === "PREVIEW") {
           setPreview(parsed)
           setCommittedReceipt(null)
-          setLegacyCommittedCount(null)
           setNoWriteResult(null)
           setContinuationId(null)
           setContinuationFile(null)
@@ -432,7 +369,6 @@ export function FeedbackImportDialog({
         // NO_WRITE
         setNoWriteResult(parsed)
         setCommittedReceipt(null)
-        setLegacyCommittedCount(null)
         setContinuationId(parsed.correctionId)
         setContinuationFile(null)
         resetFileInput()
@@ -486,7 +422,6 @@ export function FeedbackImportDialog({
           uncertainOperationRef.current = null
           clearStoredOperation(storage, identityKey)
           setCommittedReceipt(receipt)
-          setLegacyCommittedCount(null)
           setNoWriteResult(null)
           setContinuationId(receipt.correctionId)
           setContinuationFile(null)
@@ -524,86 +459,6 @@ export function FeedbackImportDialog({
         }
         return
       }
-
-      if (legacyPreview && state === "preview") {
-        const currentLegacy = legacyPreview
-        const articleIds = currentLegacy.articles.map((article) => article.id)
-        setError(null)
-        setDownloadError(null)
-        setState(importUiPolicy("preview", "CONFIRM_STARTED"))
-        const pendingOp: StoredImportOperation = {
-          kind: "legacy",
-          exportId: currentLegacy.exportId,
-          expiresAt: currentLegacy.expiresAt,
-          uncertain: true,
-        }
-        uncertainOperationRef.current = pendingOp
-        writeStoredOperation(storage, identityKey, pendingOp)
-        onAmbiguityChange(true, articleIds)
-
-        try {
-          const res = await feedbackFile(
-            `/feedback-exports/${currentLegacy.exportId}/confirm`,
-            { previewId: currentLegacy.previewId }
-          )
-          if (generation !== generationRef.current) return
-          if (res.status === 422 && res.blob) {
-            uncertainOperationRef.current = null
-            clearStoredOperation(storage, identityKey)
-            const filename = `feedback-${currentLegacy.exportId}-koreksi.xlsx`
-            setStructureCorrection({ blob: res.blob, filename })
-            setLegacyPreview(null)
-            setState(importUiPolicy("confirming", "CONFIRM_REJECTED"))
-            onAmbiguityChange(false, articleIds)
-            try {
-              downloadProgressiveBlob(res.blob, filename)
-            } catch {
-              setDownloadError(
-                "Unduhan otomatis file koreksi tidak berjalan. Gunakan tombol Unduh File Koreksi."
-              )
-            }
-            setError(
-              "Seluruh file template lama ditolak saat pemeriksaan ulang. Belum ada feedback disimpan."
-            )
-            return
-          }
-          const receipt = parseImportReceipt(res.value, currentLegacy.exportId)
-          uncertainOperationRef.current = null
-          clearStoredOperation(storage, identityKey)
-          setCommittedReceipt(null)
-          setLegacyCommittedCount(receipt.committedCount)
-          setNoWriteResult(null)
-          setContinuationId(null)
-          setContinuationFile(null)
-          setLegacyPreview(null)
-          resetFileInput()
-          setState(importUiPolicy("confirming", "CONFIRM_OK"))
-          onAmbiguityChange(false, articleIds)
-          onCommitted()
-        } catch (caught) {
-          if (generation !== generationRef.current) return
-          if (isConfirmUnlockableError(caught)) {
-            uncertainOperationRef.current = null
-            clearStoredOperation(storage, identityKey)
-            onAmbiguityChange(false, articleIds)
-            setLegacyPreview(null)
-            setState(file ? "ready" : "idle")
-            setError(
-              caught instanceof Error
-                ? caught.message
-                : "Pratinjau sudah kedaluwarsa. Validasi ulang file yang sama."
-            )
-            return
-          }
-          setState(importUiPolicy("confirming", "CONFIRM_UNCERTAIN"))
-          onAmbiguityChange(true, articleIds)
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Hasil belum terkonfirmasi. Jangan upload atau kirim ulang. Periksa hasil atau hubungi operator."
-          )
-        }
-      }
     })
 
   const checkStatus = () =>
@@ -619,7 +474,6 @@ export function FeedbackImportDialog({
             `/feedback-exports/progressive/operations/${id}/status`,
             "GET"
           ),
-        getLegacyStatus: (id) => feedbackFileStatus(id),
       })
       if (generation !== generationRef.current) return
       if (outcome.kind === "none") {
@@ -630,16 +484,13 @@ export function FeedbackImportDialog({
       }
       applyRecoveryOutcome(
         outcome,
-        preview?.articles.map((article) => article.id) ??
-          legacyPreview?.articles.map((article) => article.id) ??
-          []
+        preview?.articles.map((article) => article.id) ?? []
       )
     })
 
   const chooseFile = (selected: File | null) => {
     setFile(selected)
     setPreview(null)
-    setLegacyPreview(null)
     setStructureCorrection(null)
     setError(null)
     if (state !== "uncertain") {
@@ -648,8 +499,8 @@ export function FeedbackImportDialog({
   }
 
   const canClose = !busy && state !== "confirming"
-  const activePreviewArticles = preview?.articles ?? legacyPreview?.articles ?? null
-  const activeReadyCount = preview?.readyCount ?? legacyPreview?.articleCount ?? 0
+  const activePreviewArticles = preview?.articles ?? null
+  const activeReadyCount = preview?.readyCount ?? 0
 
   return (
     <Dialog
@@ -905,18 +756,6 @@ export function FeedbackImportDialog({
           </Alert>
         ) : null}
 
-        {legacyCommittedCount !== null ? (
-          <Alert role="status" aria-live="polite">
-            <CheckCircle2Icon aria-hidden="true" />
-            <AlertTitle>
-              {legacyCommittedCount} feedback tersimpan.
-            </AlertTitle>
-            <AlertDescription>
-              Server mengonfirmasi seluruh artikel pada template lama tersimpan.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-
         {noWriteResult ? (
           <Alert role="status" aria-live="polite">
             <AlertCircleIcon aria-hidden="true" />
@@ -1003,9 +842,7 @@ export function FeedbackImportDialog({
             </h3>
             {preview ? <RoundCountsBreakdown counts={preview} /> : null}
             <p className="text-sm text-muted-foreground">
-              {preview
-                ? "Artikel di bawah ini akan disimpan pada putaran ini. Artikel tersisa akan disiapkan dalam file lanjutan setelah penyimpanan selesai."
-                : "Template versi lama terdeteksi. Semua artikel pada daftar di bawah ini akan disimpan bersama."}
+              Artikel di bawah ini akan disimpan pada putaran ini. Artikel tersisa akan disiapkan dalam file lanjutan setelah penyimpanan selesai.
             </p>
             <div className="min-w-0 rounded-md border [&>[data-slot=table-container]]:max-h-64 [&>[data-slot=table-container]]:overflow-auto">
               <DataTable

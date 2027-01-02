@@ -1,5 +1,4 @@
 import type {
-  FeedbackFileResponse,
   ProgressiveFeedbackFileResponse,
   StoragePort,
 } from "../auth/session.ts"
@@ -9,55 +8,19 @@ const XLSX_MIME =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 const ZIP_MIME = "application/zip"
 const MAX_ARTICLES = 100
-const MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024
 const PROGRESSIVE_XLSX_MAX_BYTES = 2 * 1024 * 1024
 const PROGRESSIVE_ZIP_MAX_BYTES = 16 * 1024 * 1024
 const SAFE_FILENAME_PATTERN = /^[A-Za-z0-9._-]+\.(?:xlsx|zip)$/i
 const OPERATION_STORAGE_PREFIX = "bucket-list:v2:feedback-import-op:"
-const LEGACY_POINTER_PREFIX = "bucket-list:v1:feedback-export:"
-const LEGACY_AMBIGUITY_PREFIX = "bucket-list:v1:feedback-import-uncertain:"
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const ISO_TIMESTAMP_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 
-export type ExportFile = {
-  exportId: string
-  expiresAt: number
-  blob: Blob
-  articleCount: number | null
-  totalPendingCount: number | null
-}
-
 export type ImportPreviewArticle = {
   id: string
   sku: string
   batch: string
-}
-
-export type ImportPreview = {
-  exportId: string
-  previewId: string
-  expiresAt: number
-  articleCount: number
-  articles: ImportPreviewArticle[]
-}
-
-export type ImportReceipt = {
-  exportId: string
-  articleCount: number
-  committedCount: number
-  fetchedAt: string
-  businessTimezone: string
-}
-
-export type ImportStatusState = "NOT_COMMITTED" | "COMMITTED" | "UNCONFIRMED"
-
-export type ImportStatus = {
-  exportId: string
-  state: ImportStatusState
-  articleCount: number
-  committedCount: number
 }
 
 export type ImportUiState =
@@ -106,15 +69,6 @@ function isUuid(value: unknown): value is string {
   return typeof value === "string" && UUID_PATTERN.test(value)
 }
 
-function isCount(value: unknown, max = MAX_ARTICLES): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 0 &&
-    value <= max
-  )
-}
-
 function isPositiveExpiry(value: unknown): value is number {
   return (
     typeof value === "number" && Number.isSafeInteger(value) && value > 0
@@ -127,153 +81,6 @@ function isTimestamp(value: unknown): value is string {
     ISO_TIMESTAMP_PATTERN.test(value) &&
     !Number.isNaN(Date.parse(value))
   )
-}
-
-function isXlsxBlob(value: unknown): value is Blob {
-  return (
-    value instanceof Blob &&
-    value.type === XLSX_MIME &&
-    value.size > 0 &&
-    value.size <= MAX_DOWNLOAD_BYTES
-  )
-}
-
-function requireExportId(value: unknown, expected: string): string {
-  if (!isUuid(value) || !isUuid(expected) || value.toLowerCase() !== expected.toLowerCase()) {
-    throw invalidResponse()
-  }
-  return value.toLowerCase()
-}
-
-export function parseExportFile(response: FeedbackFileResponse): ExportFile {
-  if (
-    response.status !== 201 ||
-    !isUuid(response.exportId) ||
-    !isPositiveExpiry(response.expiresAt) ||
-    !isXlsxBlob(response.blob)
-  ) {
-    throw invalidResponse()
-  }
-  const articleCount = response.articleCount ?? null
-  const totalPendingCount = response.totalPendingCount ?? null
-  if (articleCount !== null || totalPendingCount !== null) {
-    if (
-      !isCount(articleCount) ||
-      articleCount < 1 ||
-      typeof totalPendingCount !== "number" ||
-      !Number.isSafeInteger(totalPendingCount) ||
-      totalPendingCount < articleCount
-    ) {
-      throw invalidResponse()
-    }
-  }
-  return {
-    exportId: response.exportId.toLowerCase(),
-    expiresAt: response.expiresAt,
-    blob: response.blob,
-    articleCount,
-    totalPendingCount,
-  }
-}
-
-export function parseImportPreview(
-  value: unknown,
-  expectedExportId: string
-): ImportPreview {
-  if (!isRecord(value)) throw invalidResponse()
-  const { exportId, previewId, expiresAt, articleCount, articles } = value
-  requireExportId(exportId, expectedExportId)
-  if (
-    !isUuid(previewId) ||
-    !isPositiveExpiry(expiresAt) ||
-    !isCount(articleCount) ||
-    articleCount < 1 ||
-    !Array.isArray(articles) ||
-    articles.length !== articleCount
-  ) {
-    throw invalidResponse()
-  }
-
-  const seen = new Set<string>()
-  const parsed: ImportPreviewArticle[] = []
-  for (const item of articles) {
-    if (!isRecord(item)) throw invalidResponse()
-    const { id, sku, batch } = item
-    if (
-      typeof id !== "string" ||
-      id.trim() === "" ||
-      typeof sku !== "string" ||
-      typeof batch !== "string" ||
-      seen.has(id)
-    ) {
-      throw invalidResponse()
-    }
-    seen.add(id)
-    parsed.push({ id, sku, batch })
-  }
-
-  return {
-    exportId: exportId as string,
-    previewId,
-    expiresAt,
-    articleCount,
-    articles: parsed,
-  }
-}
-
-export function parseImportReceipt(
-  value: unknown,
-  expectedExportId: string
-): ImportReceipt {
-  if (!isRecord(value)) throw invalidResponse()
-  const { exportId, state, articleCount, committedCount, fetchedAt, businessTimezone } =
-    value
-  requireExportId(exportId, expectedExportId)
-  if (
-    state !== "COMMITTED" ||
-    !isCount(articleCount) ||
-    articleCount < 1 ||
-    !isCount(committedCount) ||
-    committedCount !== articleCount ||
-    !isTimestamp(fetchedAt) ||
-    typeof businessTimezone !== "string" ||
-    businessTimezone.trim() === ""
-  ) {
-    throw invalidResponse()
-  }
-  return {
-    exportId: exportId as string,
-    articleCount,
-    committedCount,
-    fetchedAt,
-    businessTimezone,
-  }
-}
-
-export function parseImportStatus(
-  value: unknown,
-  expectedExportId: string
-): ImportStatus {
-  if (!isRecord(value)) throw invalidResponse()
-  const { exportId, state, articleCount, committedCount } = value
-  requireExportId(exportId, expectedExportId)
-  if (
-    (state !== "NOT_COMMITTED" &&
-      state !== "COMMITTED" &&
-      state !== "UNCONFIRMED") ||
-    !isCount(articleCount) ||
-    !isCount(committedCount) ||
-    committedCount > articleCount ||
-    (state === "COMMITTED" && (articleCount < 1 || committedCount !== articleCount))
-  ) {
-    throw invalidResponse()
-  }
-  return {
-    exportId: exportId as string,
-    state,
-    articleCount,
-    committedCount,
-  }
 }
 
 function browserDownloadPort(): DownloadPort {
@@ -298,23 +105,6 @@ function browserDownloadPort(): DownloadPort {
       setTimeout(callback, 1000)
     },
   }
-}
-
-export function downloadFeedbackBlob(
-  blob: Blob,
-  exportId: string,
-  port: DownloadPort = browserDownloadPort()
-): void {
-  if (!isXlsxBlob(blob) || !isUuid(exportId)) throw invalidResponse()
-  const url = port.createObjectURL(blob)
-  try {
-    port.deliver(url, `feedback-${exportId.toLowerCase()}.xlsx`)
-  } catch (error) {
-    port.revokeObjectURL(url)
-    throw error
-  }
-  // Revoke after the click is consumed; revoking immediately can cancel the download.
-  port.schedule(() => port.revokeObjectURL(url))
 }
 
 export function importUiPolicy(
@@ -419,16 +209,7 @@ export type StoredProgressiveOperation = {
   uncertain: boolean
 }
 
-export type StoredLegacyOperation = {
-  kind: "legacy"
-  exportId: string
-  expiresAt: number
-  uncertain: boolean
-}
-
-export type StoredImportOperation =
-  | StoredProgressiveOperation
-  | StoredLegacyOperation
+export type StoredImportOperation = StoredProgressiveOperation
 
 function isNonNegativeSafeInt(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
@@ -730,52 +511,18 @@ export function readStoredOperation(
     const raw = storage.getItem(`${OPERATION_STORAGE_PREFIX}${identityKey}`)
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
-      if (isRecord(parsed)) {
-        if (
-          parsed.kind === "progressive" &&
-          isUuid(parsed.previewId) &&
-          isPositiveExpiry(parsed.recoveryExpiresAt) &&
-          typeof parsed.uncertain === "boolean"
-        ) {
-          return {
-            kind: "progressive",
-            previewId: parsed.previewId.toLowerCase(),
-            recoveryExpiresAt: parsed.recoveryExpiresAt,
-            uncertain: parsed.uncertain,
-          }
-        }
-        if (
-          parsed.kind === "legacy" &&
-          isUuid(parsed.exportId) &&
-          isPositiveExpiry(parsed.expiresAt) &&
-          typeof parsed.uncertain === "boolean"
-        ) {
-          return {
-            kind: "legacy",
-            exportId: parsed.exportId.toLowerCase(),
-            expiresAt: parsed.expiresAt,
-            uncertain: parsed.uncertain,
-          }
-        }
-      }
-    }
-
-    // Fallback: migrate an in-flight v1 uncertain lock if present from before upgrade.
-    if (storage.getItem(`${LEGACY_AMBIGUITY_PREFIX}${identityKey}`) === "1") {
-      const legacyRaw = storage.getItem(`${LEGACY_POINTER_PREFIX}${identityKey}`)
-      if (legacyRaw) {
-        const legacyParsed: unknown = JSON.parse(legacyRaw)
-        if (
-          isRecord(legacyParsed) &&
-          isUuid(legacyParsed.exportId) &&
-          isPositiveExpiry(legacyParsed.expiresAt)
-        ) {
-          return {
-            kind: "legacy",
-            exportId: legacyParsed.exportId.toLowerCase(),
-            expiresAt: legacyParsed.expiresAt,
-            uncertain: true,
-          }
+      if (
+        isRecord(parsed) &&
+        parsed.kind === "progressive" &&
+        isUuid(parsed.previewId) &&
+        isPositiveExpiry(parsed.recoveryExpiresAt) &&
+        typeof parsed.uncertain === "boolean"
+      ) {
+        return {
+          kind: "progressive",
+          previewId: parsed.previewId.toLowerCase(),
+          recoveryExpiresAt: parsed.recoveryExpiresAt,
+          uncertain: parsed.uncertain,
         }
       }
     }
@@ -792,20 +539,12 @@ export function writeStoredOperation(
 ): void {
   if (!storage || !identityKey) return
   try {
-    const payload =
-      operation.kind === "progressive"
-        ? {
-            kind: "progressive",
-            previewId: operation.previewId.toLowerCase(),
-            recoveryExpiresAt: operation.recoveryExpiresAt,
-            uncertain: Boolean(operation.uncertain),
-          }
-        : {
-            kind: "legacy",
-            exportId: operation.exportId.toLowerCase(),
-            expiresAt: operation.expiresAt,
-            uncertain: Boolean(operation.uncertain),
-          }
+    const payload = {
+      kind: "progressive" as const,
+      previewId: operation.previewId.toLowerCase(),
+      recoveryExpiresAt: operation.recoveryExpiresAt,
+      uncertain: Boolean(operation.uncertain),
+    }
     storage.setItem(
       `${OPERATION_STORAGE_PREFIX}${identityKey}`,
       JSON.stringify(payload)
@@ -822,8 +561,6 @@ export function clearStoredOperation(
   if (!storage || !identityKey) return
   try {
     storage.removeItem(`${OPERATION_STORAGE_PREFIX}${identityKey}`)
-    storage.removeItem(`${LEGACY_AMBIGUITY_PREFIX}${identityKey}`)
-    storage.removeItem(`${LEGACY_POINTER_PREFIX}${identityKey}`)
   } catch {
     // Ignore storage removal errors.
   }
@@ -834,13 +571,7 @@ export function isStoredOperationLocked(
   identityKey: string
 ): boolean {
   const op = readStoredOperation(storage, identityKey)
-  if (op?.uncertain) return true
-  if (!storage || !identityKey) return false
-  try {
-    return storage.getItem(`${LEGACY_AMBIGUITY_PREFIX}${identityKey}`) === "1"
-  } catch {
-    return false
-  }
+  return Boolean(op?.uncertain)
 }
 
 export function isConfirmUnlockableError(error: unknown): boolean {
@@ -853,7 +584,6 @@ export function isConfirmUnlockableError(error: unknown): boolean {
 export type RecoveryOutcome =
   | { kind: "none" }
   | { kind: "progressive_committed"; receipt: ProgressiveCommitted }
-  | { kind: "legacy_committed"; exportId: string; committedCount: number }
   | { kind: "still_uncertain"; operation: StoredImportOperation; message: string }
 
 function normalizeFallbackOperation(
@@ -873,19 +603,6 @@ function normalizeFallbackOperation(
       uncertain: operation.uncertain,
     }
   }
-  if (
-    operation.kind === "legacy" &&
-    isUuid(operation.exportId) &&
-    isPositiveExpiry(operation.expiresAt) &&
-    typeof operation.uncertain === "boolean"
-  ) {
-    return {
-      kind: "legacy",
-      exportId: operation.exportId.toLowerCase(),
-      expiresAt: operation.expiresAt,
-      uncertain: operation.uncertain,
-    }
-  }
   return null
 }
 
@@ -895,14 +612,12 @@ export async function recoverStoredOperation(params: {
   fallbackOperation?: StoredImportOperation | null
   now?: () => number
   getProgressiveStatus: (previewId: string) => Promise<ProgressiveFeedbackFileResponse>
-  getLegacyStatus: (exportId: string) => Promise<unknown>
 }): Promise<RecoveryOutcome> {
   const {
     storage,
     identityKey,
     fallbackOperation = null,
     getProgressiveStatus,
-    getLegacyStatus,
   } = params
   const currentNow = (params.now ?? Date.now)()
   const operation =
@@ -912,65 +627,26 @@ export async function recoverStoredOperation(params: {
     return { kind: "none" }
   }
 
-  if (operation.kind === "progressive") {
-    if (operation.recoveryExpiresAt <= currentNow) {
-      return {
-        kind: "still_uncertain",
-        operation,
-        message:
-          "Masa pemulihan otomatis operasi telah berakhir. Periksa daftar artikel atau hubungi operator sebelum mencoba ulang.",
-      }
-    }
-    try {
-      const response = await getProgressiveStatus(operation.previewId)
-      const status = parseProgressiveStatus(response.value, operation.previewId)
-      if (status.state === "COMMITTED") {
-        clearStoredOperation(storage, identityKey)
-        return { kind: "progressive_committed", receipt: status }
-      }
-      return {
-        kind: "still_uncertain",
-        operation,
-        message:
-          "Status belum membuktikan commit. Lock tetap aktif; periksa kembali atau hubungi operator.",
-      }
-    } catch (caught) {
-      return {
-        kind: "still_uncertain",
-        operation,
-        message:
-          caught instanceof Error
-            ? caught.message
-            : "Status belum dapat diperiksa. Lock tetap aktif.",
-      }
-    }
-  }
-
-  // Legacy v1 operation recovery
-  if (operation.expiresAt <= currentNow) {
+  if (operation.recoveryExpiresAt <= currentNow) {
     return {
       kind: "still_uncertain",
       operation,
       message:
-        "Masa berlaku export lama telah berakhir. Periksa daftar artikel atau hubungi operator sebelum mencoba ulang.",
+        "Masa pemulihan otomatis operasi telah berakhir. Periksa daftar artikel atau hubungi operator sebelum mencoba ulang.",
     }
   }
   try {
-    const raw = await getLegacyStatus(operation.exportId)
-    const status = parseImportStatus(raw, operation.exportId)
+    const response = await getProgressiveStatus(operation.previewId)
+    const status = parseProgressiveStatus(response.value, operation.previewId)
     if (status.state === "COMMITTED") {
       clearStoredOperation(storage, identityKey)
-      return {
-        kind: "legacy_committed",
-        exportId: operation.exportId,
-        committedCount: status.committedCount,
-      }
+      return { kind: "progressive_committed", receipt: status }
     }
     return {
       kind: "still_uncertain",
       operation,
       message:
-        "Status belum membuktikan commit. Lock tetap aktif; hubungi operator.",
+        "Status belum membuktikan commit. Lock tetap aktif; periksa kembali atau hubungi operator.",
     }
   } catch (caught) {
     return {

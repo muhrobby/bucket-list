@@ -12,12 +12,11 @@ import { useAuth } from "@/auth/auth-provider"
 import { SessionError } from "@/auth/session"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
@@ -55,7 +54,7 @@ import {
 const PAGE_SIZE = 50
 const POLL_INTERVAL_MS = 1_000
 const POLL_MAX_BACKOFF_MS = 8_000
-const XLSX_EXTENSION = ".xlsx"
+const CSV_EXTENSION = ".csv"
 
 type UploadState =
   | { kind: "idle" }
@@ -294,9 +293,9 @@ export default function SourceImportPanel() {
 
   const runPreview = useCallback(async () => {
     if (!file) return
-    if (!file.name.toLowerCase().endsWith(XLSX_EXTENSION) && !file.name.toLowerCase().endsWith(".csv")) {
+    if (!file.name.toLowerCase().endsWith(CSV_EXTENSION)) {
       setPreviewError(
-        new SessionError("INVALID_REQUEST", 400, "Pilih file berformat .xlsx atau .csv.")
+        new SessionError("INVALID_REQUEST", 400, "Pilih file berformat .csv UTF-8.")
       )
       return
     }
@@ -581,38 +580,28 @@ export default function SourceImportPanel() {
             Upload Data Sumber
           </h1>
           <p className="text-sm text-muted-foreground">
-            Unggah file Excel data sumber, periksa preview, lalu simpan baris baru
-            ke Sheets.
+            Unggah file CSV UTF-8 data sumber, periksa preview, lalu simpan baris
+            baru ke Sheets.
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="rounded-full"
-          disabled={busy || !file}
-          onClick={() => void runPreview()}
-        >
-          <UploadIcon data-icon="inline-start" aria-hidden="true" />
-          Lihat preview
-        </Button>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle>Pilih File</CardTitle>
           <CardDescription>
-            File .xlsx atau .csv dengan 12 kolom sumber. Ganti file untuk membatalkan
+            File .csv UTF-8 dengan 12 kolom sumber. Ganti file untuk membatalkan
             preview sebelumnya.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <FieldGroup className="grid grid-cols-1 gap-3 sm:max-w-md">
             <Field>
-              <FieldLabel htmlFor="source-import-file">File Excel atau CSV</FieldLabel>
+              <FieldLabel htmlFor="source-import-file">File CSV UTF-8</FieldLabel>
               <Input
                 id="source-import-file"
                 type="file"
-                accept=".xlsx,.csv"
+                accept=".csv,text/csv"
                 disabled={busy}
                 onChange={(event) => handleSelectFile(event.target.files?.[0] ?? null)}
               />
@@ -622,9 +611,15 @@ export default function SourceImportPanel() {
             </Field>
           </FieldGroup>
 
-          <Button variant="outline" className="w-fit rounded-full" render={<a href={`${import.meta.env.BASE_URL}template-sumber.csv`} download />}>
-            Unduh template CSV
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" className="rounded-full" disabled={busy || !file} onClick={() => void runPreview()}>
+              <UploadIcon data-icon="inline-start" aria-hidden="true" />
+              Lihat preview
+            </Button>
+            <a className={buttonVariants({ variant: "outline", className: "rounded-full" })} href={`${import.meta.env.BASE_URL}template-sumber.csv`} download>
+              Unduh template CSV
+            </a>
+          </div>
 
           {upload.kind === "uploading" ? (
             <div role="status" aria-live="polite" className="flex flex-col gap-2">
@@ -789,26 +784,12 @@ export default function SourceImportPanel() {
               </Alert>
             ) : null}
 
-            {noneToSave ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>Semua kejadian sudah ada.</EmptyTitle>
-                  <EmptyDescription>
-                    Tidak ada yang perlu disimpan.
-                  </EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              <DetailTable rows={detailRows} page={page} onPage={setPage} />
-            )}
-          </CardContent>
-          <CardFooter className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">
-              {preview.canConfirm
-                ? `${formatCount(preview.fresh)} baris siap disimpan.`
-                : "Simpan dinonaktifkan sampai tidak ada baris tidak valid."}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">
+                {preview.canConfirm
+                  ? `${formatCount(preview.fresh)} baris siap disimpan.`
+                  : "Simpan dinonaktifkan sampai tidak ada baris tidak valid."}
+              </p>
               <Button
                 type="button"
                 className="rounded-full"
@@ -823,7 +804,22 @@ export default function SourceImportPanel() {
                 {saveLabel(preview.fresh)}
               </Button>
             </div>
-          </CardFooter>
+
+            {noneToSave ? (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>Semua kejadian sudah ada.</EmptyTitle>
+                  <EmptyDescription>
+                    Tidak ada yang perlu disimpan.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            ) : (
+              <div className="max-h-96 overflow-auto focus-visible:outline-2 focus-visible:outline-ring" role="region" aria-label="Detail baris preview" tabIndex={0}>
+                <DetailTable rows={detailRows} page={page} onPage={setPage} />
+              </div>
+            )}
+          </CardContent>
         </Card>
       ) : null}
 

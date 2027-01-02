@@ -1,13 +1,6 @@
-import {
-  CheckCircle2Icon,
-  ClockIcon,
-  PackageIcon,
-  TrendingUpIcon,
-} from "lucide-react"
 import { formatProgress, type StoreSummary } from "@/articles/api"
 import {
   Card,
-  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -37,140 +30,73 @@ export function StoreArticleSummary({
   summary,
   loading = false,
 }: StoreArticleSummaryProps) {
-  if (loading) {
-    return (
-      <section
-        aria-label="Memuat ringkasan artikel toko"
-        aria-busy="true"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {[0, 1, 2, 3].map((index) => (
-          <Card key={index} size="sm" aria-hidden="true">
-            <CardHeader>
-              <Skeleton className="h-5 w-28" />
-              <CardAction>
-                <Skeleton className="size-4 rounded-full" />
-              </CardAction>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-2">
-              <Skeleton className="h-8 w-20" />
-              <Skeleton className="h-4 w-36" />
-              {index === 3 ? <Skeleton className="h-3 w-full rounded-full" /> : null}
-            </CardContent>
-          </Card>
-        ))}
-      </section>
-    )
-  }
-
-  if (summary === null) {
-    return (
-      <section aria-label="Ringkasan artikel toko">
-        <Card size="sm">
-          <CardHeader>
-            <CardTitle>Ringkasan Artikel Toko</CardTitle>
-            <CardDescription>Ringkasan belum tersedia</CardDescription>
-          </CardHeader>
-        </Card>
-      </section>
-    )
-  }
-
-  const remaining = summary.pending + summary.review
-  const remainingDetail =
-    summary.review > 0
-      ? `${formatCount(summary.pending)} siap diisi · ${formatCount(summary.review)} perlu review`
-      : "Menunggu feedback"
-  const progressText = formatProgress(summary.done, summary.total, "0%")
-  const progressValue = progressBarValue(summary.done, summary.total)
-  const progressDetail = `${formatCount(summary.done)} dari ${formatCount(summary.total)} artikel selesai`
+  const { total = 0, done = 0, pending = 0, review = 0 } = summary ?? {}
+  const metrics = [
+    { label: "Total artikel", value: total },
+    { label: "Selesai", value: done },
+    { label: "Belum feedback", value: pending + review },
+  ]
+  const progressText = formatProgress(done, total, "0%")
 
   return (
-    <section
-      aria-label="Ringkasan artikel toko"
-      className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
-    >
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Total Artikel</CardTitle>
-          <CardAction>
-            <PackageIcon
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </CardAction>
+    <section aria-label="Ringkasan artikel toko" aria-busy={loading || undefined}>
+      <Card size="sm" className="@container/summary">
+        <CardHeader className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <CardTitle>Ringkasan Artikel Toko</CardTitle>
+          {summary || loading ? (
+            <CardDescription>Semua batch</CardDescription>
+          ) : null}
         </CardHeader>
-        <CardContent className="flex flex-col gap-1">
-          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {formatCount(summary.total)}
-          </p>
-          <CardDescription>Semua batch toko</CardDescription>
-        </CardContent>
-      </Card>
 
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Selesai</CardTitle>
-          <CardAction>
-            <CheckCircle2Icon
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-1">
-          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {formatCount(summary.done)}
-          </p>
-          <CardDescription>Feedback tersimpan</CardDescription>
-        </CardContent>
-      </Card>
+        {summary || loading ? (
+          <CardContent className="grid min-w-0 gap-3 @min-[40rem]/summary:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[40rem]/summary:gap-6">
+            <dl className="grid grid-cols-3 gap-2">
+              {metrics.map(({ label, value }) => (
+                <div key={label} className="flex min-w-0 flex-col-reverse justify-end gap-1">
+                  <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>
+                  <dd className="text-xl leading-6 font-semibold tabular-nums wrap-anywhere">
+                    {loading ? (
+                      <Skeleton className="h-6 w-12 max-w-full" aria-hidden="true" />
+                    ) : (
+                      formatCount(value)
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
 
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Belum Feedback</CardTitle>
-          <CardAction>
-            <ClockIcon
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-1">
-          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-            {formatCount(remaining)}
-          </p>
-          <CardDescription>{remainingDetail}</CardDescription>
-        </CardContent>
-      </Card>
-
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>Progress</CardTitle>
-          <CardAction>
-            <TrendingUpIcon
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </CardAction>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          <div className="flex flex-col gap-1">
-            <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
-              {progressText}
-            </p>
-            <CardDescription>{progressDetail}</CardDescription>
-          </div>
-          <Progress
-            value={progressValue}
-            aria-valuetext={`${progressText} (${progressDetail})`}
-            className="gap-1.5"
-          >
-            <ProgressLabel className="sr-only">
-              Progres penyelesaian feedback toko
-            </ProgressLabel>
-          </Progress>
-        </CardContent>
+            <div className="flex min-w-0 flex-col gap-1.5 border-t pt-3 @min-[40rem]/summary:border-s @min-[40rem]/summary:border-t-0 @min-[40rem]/summary:ps-6 @min-[40rem]/summary:pt-0">
+              {loading ? (
+                <div className="flex flex-col gap-1.5" aria-hidden="true">
+                  <Skeleton className="h-4 w-28" />
+                  <Skeleton className="h-2 w-full rounded-full" />
+                </div>
+              ) : (
+                <>
+                  <Progress
+                    value={progressBarValue(done, total)}
+                    aria-valuetext={`${progressText}, ${formatCount(done)} dari ${formatCount(total)} artikel selesai`}
+                    className="items-center justify-between gap-x-2 gap-y-1.5 [&_[data-slot=progress-track]]:h-2"
+                  >
+                    <ProgressLabel className="text-xs">Progres feedback</ProgressLabel>
+                    <span className="text-xs font-medium tabular-nums" aria-hidden="true">
+                      {progressText}
+                    </span>
+                  </Progress>
+                  {review > 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      {formatCount(pending)} siap diisi · {formatCount(review)} perlu review
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </CardContent>
+        ) : (
+          <CardContent>
+            <CardDescription>Ringkasan belum tersedia</CardDescription>
+          </CardContent>
+        )}
       </Card>
     </section>
   )

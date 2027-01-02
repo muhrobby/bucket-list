@@ -11,7 +11,6 @@ import {
 import {
   createSessionClient,
   SessionError,
-  type FeedbackFileResponse,
   type Identity,
   type ProgressiveFeedbackFileResponse,
   type SessionClient,
@@ -35,12 +34,6 @@ export type AuthContextValue = {
   retryRestore: () => Promise<void>
   get: (path: string, signal?: AbortSignal) => Promise<unknown>
   post: (path: string, body: unknown, signal?: AbortSignal) => Promise<unknown>
-  feedbackFile: (
-    path: string,
-    body: unknown | Blob,
-    signal?: AbortSignal
-  ) => Promise<FeedbackFileResponse>
-  feedbackFileStatus: (exportId: string, signal?: AbortSignal) => Promise<unknown>
   progressiveFeedbackFile: (
     path: string,
     method: "GET" | "POST",
@@ -309,38 +302,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [requireClient, handleAuthFailure]
   )
 
-  const feedbackFile = useCallback(
-    async (
-      path: string,
-      body: unknown | Blob,
-      signal?: AbortSignal
-    ): Promise<FeedbackFileResponse> => {
-      const activeClient = requireClient()
-      const opId = opRef.current
-      try {
-        return await activeClient.feedbackFile(path, body, signal)
-      } catch (err) {
-        handleAuthFailure(err, opId)
-        throw err
-      }
-    },
-    [requireClient, handleAuthFailure]
-  )
-
-  const feedbackFileStatus = useCallback(
-    async (exportId: string, signal?: AbortSignal): Promise<unknown> => {
-      const activeClient = requireClient()
-      const opId = opRef.current
-      try {
-        return await activeClient.feedbackFileStatus(exportId, signal)
-      } catch (err) {
-        handleAuthFailure(err, opId)
-        throw err
-      }
-    },
-    [requireClient, handleAuthFailure]
-  )
-
   const progressiveFeedbackFile = useCallback(
     async (
       path: string,
@@ -417,8 +378,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retryRestore: runRestore,
       get,
       post,
-      feedbackFile,
-      feedbackFileStatus,
       progressiveFeedbackFile,
       sourceImportPreview,
       sourceImportConfirm,
@@ -434,8 +393,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       runRestore,
       get,
       post,
-      feedbackFile,
-      feedbackFileStatus,
       progressiveFeedbackFile,
       sourceImportPreview,
       sourceImportConfirm,

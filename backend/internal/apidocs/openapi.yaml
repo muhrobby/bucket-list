@@ -1,0 +1,255 @@
+openapi: 3.1.0
+info:
+  title: Feedback Bucket List API
+  version: 1.0.0
+  description: Portal Feedback Bucket List backend (Go Fiber v3 + Redis 8.6 + Google Sheets v4). Progressive Offline Excel v2 only, Admin Source Import CSV-only.
+servers:
+  - url: /
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+paths:
+  /:
+    get:
+      summary: Service root liveness
+      responses:
+        "200":
+          description: OK
+  /healthz:
+    get:
+      summary: Liveness probe
+      responses:
+        "200":
+          description: OK
+  /readyz:
+    get:
+      summary: Readiness probe (Redis + Master Auth bootstrap)
+      responses:
+        "200":
+          description: Ready
+        "503":
+          description: Not ready
+  /api/v1/auth/login:
+    post:
+      summary: Login with NIK and password
+      responses:
+        "200":
+          description: JWT token, user profile, expiresAt
+        "401":
+          description: Invalid credentials
+        "429":
+          description: Rate limited
+  /api/v1/auth/me:
+    get:
+      summary: Current authenticated session profile
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: User profile and expiresAt
+        "401":
+          description: Session invalid
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke current JWT jti
+      security:
+        - BearerAuth: []
+      responses:
+        "204":
+          description: Logged out
+  /api/v1/articles:
+    get:
+      summary: List store articles (scoped to JWT storeCode)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Paginated articles, batches, and storeSummary
+  /api/v1/articles/{id}:
+    get:
+      summary: Store article detail and occurrences
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Article detail
+        "404":
+          description: Not found
+  /api/v1/feedback-options:
+    get:
+      summary: Master TP Sloc and Not-TP Reason options
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Options list
+  /api/v1/articles/{id}/feedback:
+    get:
+      summary: Read submitted feedback for store article
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Feedback view or null
+    post:
+      summary: Submit conditional online feedback atomically
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Feedback committed
+        "409":
+          description: Conflict (SOURCE_CHANGED / FEEDBACK_EXISTS / REVIEW_REQUIRED / WRITE_BUSY)
+        "503":
+          description: WRITE_UNCONFIRMED / SERVICE_UNAVAILABLE
+  /api/v1/feedback-exports/progressive:
+    post:
+      summary: Export all store articles (Progressive v2 XLSX/ZIP)
+      security:
+        - BearerAuth: []
+      responses:
+        "201":
+          description: XLSX or ZIP package
+        "429":
+          description: RATE_LIMITED or FILE_PROCESSING_BUSY
+  /api/v1/feedback-exports/progressive/validate:
+    post:
+      summary: Validate uploaded Progressive v2 XLSX workbook
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: PREVIEW or NO_WRITE JSON
+        "422":
+          description: Rejected XLSX correction workbook
+  /api/v1/feedback-exports/progressive/operations/{previewId}/confirm:
+    post:
+      summary: Commit one Progressive v2 round atomically
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: previewId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Committed receipt
+  /api/v1/feedback-exports/progressive/operations/{previewId}/status:
+    get:
+      summary: Read-only Progressive v2 round status via InspectMany
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: previewId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Operation status
+  /api/v1/feedback-exports/progressive/corrections/{correctionId}:
+    get:
+      summary: Download remaining Progressive v2 correction package
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: correctionId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Correction XLSX or ZIP
+  /api/v1/monitoring/summary:
+    get:
+      summary: Cross-store batch progress summary (Role 1/2 only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Summary per store
+        "403":
+          description: Access denied
+  /api/v1/monitoring/articles:
+    get:
+      summary: Cross-store monitoring articles list (Role 1/2 only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Paginated articles
+  /api/v1/monitoring/articles/{id}:
+    get:
+      summary: Cross-store monitoring article detail (Role 1/2 only)
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Article detail and feedback
+  /api/v1/source-import/preview:
+    post:
+      summary: Preview CSV UTF-8 source import (Role 1/2 only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Redacted preview (Total Unrealized Sales omitted)
+        "403":
+          description: Access denied (checked before body parser)
+  /api/v1/source-import/confirm:
+    post:
+      summary: Confirm CSV source import anchored append to A:A (Role 1/2 only)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Import receipt
+  /api/v1/source-import/operations/{previewId}/status:
+    get:
+      summary: Read 4-phase source import status (Role 1/2 owner-bound)
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: previewId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 4-phase operation status
