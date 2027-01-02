@@ -56,6 +56,7 @@ flowchart LR
 1. `GET /api/v1/articles`, `GET /api/v1/feedback-options`, dan `GET /api/v1/monitoring/*` membaca cache Redis (`REDIS_TTL_BUCKET=30s` / `REDIS_TTL_OPTIONS=5m`).
 2. Saat cache miss, `golang.org/x/sync/singleflight` menggabungkan request paralel sehingga hanya satu `values:batchGet` dikirim ke Google Sheets.
 3. Endpoint Store terkunci ketat ke `storeCode` dari JWT claims; Monitoring Batch khusus role `1`/`2` hanya bersifat baca-saja.
+4. Monitoring Batch memakai satu snapshot per request. Summary membentuk grup lintas toko tanpa `SourceVersion`; list membatasi grouping ke ID kandidat batch/toko dan detail ke ID yang diminta. Setiap kandidat memakai seluruh baris grup; validasi scope pada hasil grup tetap berjalan.
 
 ### 3.3 Alur Mutasi Feedback (Online & Progressive v2)
 1. **Online:** `POST /api/v1/articles/:id/feedback` memvalidasi payload 9-field ketat dan rate limit submit.

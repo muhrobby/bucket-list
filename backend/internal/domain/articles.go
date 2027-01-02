@@ -124,7 +124,7 @@ func resolveGroupStatus(rows []model.BucketDataRow, fb *model.BucketInputRow) st
 	return "REVIEW"
 }
 
-func buildGroups(snap *model.BucketSnapshot, storeFilter string) []*ArticleGroup {
+func buildGroups(snap *model.BucketSnapshot, storeFilter string, includeSourceVersion bool) []*ArticleGroup {
 	byID := make(map[string][]model.BucketDataRow)
 	for _, r := range snap.DataRows {
 		if storeFilter != "" && r.StoreCode != storeFilter {
@@ -145,6 +145,10 @@ func buildGroups(snap *model.BucketSnapshot, storeFilter string) []*ArticleGroup
 			}
 		}
 		fb := snap.InputByID[id]
+		var sourceVersion string
+		if includeSourceVersion {
+			sourceVersion = SourceVersion(rows)
+		}
 		groups = append(groups, &ArticleGroup{
 			ID:            id,
 			StoreCode:     first.StoreCode,
@@ -157,7 +161,7 @@ func buildGroups(snap *model.BucketSnapshot, storeFilter string) []*ArticleGroup
 			Status:        resolveGroupStatus(rows, fb),
 			TotalQty:      SumDecimals(qtys),
 			InvoiceCount:  len(invoices),
-			SourceVersion: SourceVersion(rows),
+			SourceVersion: sourceVersion,
 		})
 	}
 	sort.Slice(groups, func(i, j int) bool {
@@ -174,11 +178,11 @@ func buildGroups(snap *model.BucketSnapshot, storeFilter string) []*ArticleGroup
 }
 
 func BuildStoreGroups(snap *model.BucketSnapshot, storeCode string) []*ArticleGroup {
-	return buildGroups(snap, storeCode)
+	return buildGroups(snap, storeCode, true)
 }
 
 func BuildMonitoringGroups(snap *model.BucketSnapshot) []*ArticleGroup {
-	return buildGroups(snap, "")
+	return buildGroups(snap, "", false)
 }
 
 func ToArticleSummary(g *ArticleGroup) model.ArticleSummary {

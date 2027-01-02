@@ -184,12 +184,43 @@ func (s *MonitoringService) Summary(ctx context.Context, q MonitoringQuery) (*Mo
 	}, nil
 }
 
+func monitoringListGroups(snap *model.BucketSnapshot, q MonitoringQuery) []*ArticleGroup {
+	candidates := make(map[string]struct{})
+	for _, row := range snap.DataRows {
+		if row.Batch == q.Batch && row.StoreCode == q.StoreCode {
+			candidates[row.GroupID] = struct{}{}
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	scoped := *snap
+	scoped.DataRows = nil
+	for _, row := range snap.DataRows {
+		if _, ok := candidates[row.GroupID]; ok {
+			scoped.DataRows = append(scoped.DataRows, row)
+		}
+	}
+	return BuildMonitoringGroups(&scoped)
+}
+
+func monitoringDetailGroups(snap *model.BucketSnapshot, id string) []*ArticleGroup {
+	scoped := *snap
+	scoped.DataRows = nil
+	for _, row := range snap.DataRows {
+		if row.GroupID == id {
+			scoped.DataRows = append(scoped.DataRows, row)
+		}
+	}
+	return BuildMonitoringGroups(&scoped)
+}
+
 func (s *MonitoringService) List(ctx context.Context, q MonitoringQuery) (*MonitoringListResult, error) {
 	snap, err := s.loader.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	groups := BuildMonitoringGroups(snap)
+	groups := monitoringListGroups(snap, q)
 	needle := strings.ToLower(q.Q)
 
 	filtered := make([]*ArticleGroup, 0)
@@ -241,7 +272,7 @@ func (s *MonitoringService) Detail(ctx context.Context, q MonitoringQuery, id st
 	if err != nil {
 		return nil, err
 	}
-	for _, g := range BuildMonitoringGroups(snap) {
+	for _, g := range monitoringDetailGroups(snap, id) {
 		if g.ID == id && g.Batch == q.Batch && g.StoreCode == q.StoreCode {
 			return &MonitoringDetailResult{
 				Article:          ToArticleSummary(g),
